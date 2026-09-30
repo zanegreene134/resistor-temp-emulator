@@ -1,6 +1,4 @@
-"""ctypes wrapper around the real C++ implementation in src/, so the pytest
-suite exercises the actual firmware logic rather than a Python
-reimplementation of it."""
+"""ctypes wrapper around the real C++ in src/."""
 import ctypes
 from pathlib import Path
 

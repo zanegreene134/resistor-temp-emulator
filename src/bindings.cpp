@@ -1,6 +1,4 @@
-// extern "C" wrappers so the real C++ implementation (not a reimplementation)
-// can be called from Python via ctypes for the pytest suite. Nothing here
-// contains logic -- it just exposes the functions in src/*.cpp with a C ABI.
+// extern "C" wrappers so pytest can call the real C++ via ctypes.
 #include "digipot_map.h"
 #include "mock_digipot_driver.h"
 #include "rtd_curve.h"

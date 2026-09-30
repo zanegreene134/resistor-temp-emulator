@@ -2,13 +2,9 @@
 
 #include "digipot_driver.h"
 
-// Ties the RTD curve and wiper-code mapping together: given a target
-// temperature, computes the Pt100 resistance and writes the corresponding
-// wiper code to one digipot channel via the DigipotDriver interface.
-//
-// Assumes a single AD5252 channel (1 kOhm, 256 positions) in series with a
-// fixed 100 ohm base resistor -- see src/digipot_map.h/.cpp for the mapping
-// math and its resolution limits (~10 usable steps over 0-100 C).
+// Temperature -> Pt100 resistance -> wiper code -> DigipotDriver call.
+// Assumes one AD5252 channel (1 kOhm, 256 positions) in series with a
+// fixed 100 ohm base resistor; see digipot_map.h for the mapping math.
 class TemperatureController {
 public:
     TemperatureController(DigipotDriver* driver, int channel)

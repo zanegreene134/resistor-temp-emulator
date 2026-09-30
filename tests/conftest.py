@@ -33,9 +33,7 @@ _REPORT_ROWS: list[dict] = []
 
 @pytest.fixture
 def report():
-    """Call this inside a test to log one row: report(name=..., input_value=...,
-    expected=..., found=..., source=..., passed=...). Written to
-    test_report.md once the whole session finishes."""
+    """Logs one row to test_report.md, written at session end."""
     def _record(name, input_value, expected, found, source, passed):
         _REPORT_ROWS.append({
             "name": name,
