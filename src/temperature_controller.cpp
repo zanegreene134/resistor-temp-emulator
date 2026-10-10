@@ -5,6 +5,9 @@
 
 void TemperatureController::setTargetTempC(double tempC) {
     double targetOhms = pt100Resistance(tempC);
-    int code = seriesRheostatWiperCode(targetOhms, kBaseOhms, kPotFullScaleOhms, kPotSteps);
-    driver_->setWiperCode(channel_, code);
+    DualRheostatCodes codes = dualRheostatWiperCodes(
+        targetOhms, kFloorOhms, kCoarseFullScaleOhms, kCoarseSteps,
+        kFineFullScaleOhms, kFineSteps);
+    coarseDriver_->setWiperCode(coarseChannel_, codes.coarseCode);
+    fineDriver_->setWiperCode(fineChannel_, codes.fineCode);
 }
