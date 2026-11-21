@@ -26,7 +26,13 @@ DualRheostatCodes dualRheostatWiperCodes(double targetOhms, double floorOhms,
     double remaining = std::clamp(targetOhms - floorOhms, 0.0, maxRemaining);
 
     double coarseStepOhms = coarseFullScaleOhms / (coarseSteps - 1);
-    int coarseCode = std::clamp(static_cast<int>(remaining / coarseStepOhms), 0, coarseSteps - 1);
+    // Bench 2026-10-31: AD5272 codes of 1 or more read ~47 ohm short of nominal
+    // and code 0 does not, so only use the coarse chip when the fine one can't
+    // cover the remainder alone.
+    int coarseCode = 0;
+    if (remaining > fineFullScaleOhms) {
+        coarseCode = std::clamp(static_cast<int>(remaining / coarseStepOhms), 0, coarseSteps - 1);
+    }
     double coarseOhms = coarseCode * coarseStepOhms;
 
     double fineRemaining = remaining - coarseOhms;

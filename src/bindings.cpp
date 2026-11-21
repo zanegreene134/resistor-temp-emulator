@@ -1,14 +1,12 @@
 // extern "C" wrappers so pytest can call the real C++ via ctypes.
+#include <cstdio>
+#include "calibration.h"
 #include "digipot_map.h"
 #include "mock_digipot_driver.h"
-#include "rtd_curve.h"
+#include "thermistor_profiles.h"
 #include "temperature_controller.h"
 
 extern "C" {
-
-double c_pt100Resistance(double tempC) {
-    return pt100Resistance(tempC);
-}
 
 int c_seriesRheostatWiperCode(double targetOhms, double baseOhms,
                                double wiperResistanceOhms,
@@ -43,14 +41,107 @@ double c_dualRheostatResistance(int coarseCode, int fineCode, double floorOhms,
                                    fineFullScaleOhms, fineSteps);
 }
 
-void c_temperatureControllerRun(double tempC, int* outCoarseCode, int* outFineCode) {
+void c_targetOhmsControllerRun(double targetOhms, int* outCoarseCode, int* outFineCode) {
     MockDigipotDriver coarseDriver;
     MockDigipotDriver fineDriver;
     TemperatureController controller(&coarseDriver, /*coarseChannel=*/0,
                                       &fineDriver, /*fineChannel=*/0);
-    controller.setTargetTempC(tempC);
+    controller.setTargetOhms(targetOhms);
     *outCoarseCode = coarseDriver.lastCode;
     *outFineCode = fineDriver.lastCode;
+}
+
+int c_thermistorProfileCount() { return thermistorProfileCount(); }
+
+const char* c_thermistorProfileName(int profile) { return thermistorProfileName(profile); }
+
+double c_thermistorResistance(int profile, double tempC) {
+    return thermistorResistance(profile, tempC);
+}
+
+int c_thermistorTempRange(int profile, double minOhms, double maxOhms,
+                          double* outMinTempC, double* outMaxTempC) {
+    return thermistorTempRange(profile, minOhms, maxOhms, outMinTempC, outMaxTempC) ? 1 : 0;
+}
+
+void* c_calNew() { return new Calibration(); }
+void c_calFree(void* cal) { delete static_cast<Calibration*>(cal); }
+void c_calReset(void* cal) { static_cast<Calibration*>(cal)->reset(); }
+double c_calRequestFor(void* cal, double desiredOhms) {
+    return static_cast<Calibration*>(cal)->requestFor(desiredOhms);
+}
+int c_calRecord(void* cal, double nominalOhms, double measuredOhms) {
+    return static_cast<Calibration*>(cal)->record(nominalOhms, measuredOhms) ? 1 : 0;
+}
+int c_calPointCount(void* cal) { return static_cast<Calibration*>(cal)->pointCount(); }
+double c_calFloorOhms(void* cal) { return static_cast<Calibration*>(cal)->floorOhms(); }
+int c_calSerialize(void* cal, char* out, int size) {
+    std::string text = static_cast<Calibration*>(cal)->serialize();
+    std::snprintf(out, size, "%s", text.c_str());
+    return static_cast<int>(text.size());
+}
+int c_calLoad(void* cal, const char* text) {
+    return static_cast<Calibration*>(cal)->load(text) ? 1 : 0;
+}
+
+struct Rig {
+    MockDigipotDriver coarse;
+    MockDigipotDriver fine;
+    TemperatureController controller{&coarse, 0, &fine, 0};
+};
+
+struct RigResult {
+    double ohms;
+    double nominal;
+    int reachable;
+    int coarse;
+    int fine;
+    int i2cOk;
+};
+
+static void fillResult(const Target& t, RigResult* out) {
+    *out = {t.ohms, t.nominalOhms, t.reachable ? 1 : 0, t.coarseCode, t.fineCode, t.i2cOk ? 1 : 0};
+}
+
+void* c_rigNew() { return new Rig(); }
+void c_rigFree(void* rig) { delete static_cast<Rig*>(rig); }
+void* c_rigCalibration(void* rig) { return &static_cast<Rig*>(rig)->controller.calibration(); }
+
+void c_rigSetOhms(void* rig, double ohms, RigResult* out) {
+    fillResult(static_cast<Rig*>(rig)->controller.setTargetOhms(ohms), out);
+}
+
+int c_rigSetThermistor(void* rig, int profile, double tempC, RigResult* out) {
+    if (profile < 0 || profile >= thermistorProfileCount()) return 0;
+    fillResult(static_cast<Rig*>(rig)->controller.setTargetThermistorTempC(profile, tempC), out);
+    return 1;
+}
+
+int c_rigRecordMeasurement(void* rig, double measuredOhms) {
+    return static_cast<Rig*>(rig)->controller.recordMeasurement(measuredOhms) ? 1 : 0;
+}
+
+int c_rigLastTarget(void* rig, RigResult* out) {
+    auto& controller = static_cast<Rig*>(rig)->controller;
+    fillResult(controller.lastTarget(), out);
+    return controller.hasTarget() ? 1 : 0;
+}
+
+void c_rigPark(void* rig) { static_cast<Rig*>(rig)->controller.park(); }
+int c_rigHasTarget(void* rig) { return static_cast<Rig*>(rig)->controller.hasTarget() ? 1 : 0; }
+void c_rigMockCodes(void* rig, int* coarse, int* fine) {
+    *coarse = static_cast<Rig*>(rig)->coarse.lastCode;
+    *fine = static_cast<Rig*>(rig)->fine.lastCode;
+}
+void c_rigFailI2c(void* rig, int failing) {
+    static_cast<Rig*>(rig)->coarse.failing = failing != 0;
+    static_cast<Rig*>(rig)->fine.failing = failing != 0;
+}
+int c_rigSetCodes(void* rig, int coarse, int fine, RigResult* out) {
+    Target t;
+    if (!static_cast<Rig*>(rig)->controller.setCodes(coarse, fine, &t)) return 0;
+    fillResult(t, out);
+    return 1;
 }
 
 }  // extern "C"

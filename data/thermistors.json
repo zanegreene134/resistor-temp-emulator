@@ -1,0 +1,17 @@
+{
+  "_help": "Edit this list, then run: python3 tools/gen_thermistors.py   (then re-upload the sketch). Each part is either {vishay: {r25, material}} (exact datasheet equation, 1 C steps) or {table: [[tempC, ohms], ...]} (points from any datasheet, any spacing). Optional min_c/max_c limit the span. To remove a part, delete its block. The dropdown follows this order.",
+  "materials": {
+    "_source": "Vishay NTCLE100E3, doc 29049 rev 07-May-2025, 'Parameter for determining nominal resistance values'. Below 25 C: R = R25 * exp(A + B/T + C/T^2 + D/T^3). At 25 C and above: 1/T = A1 + B1*L + C1*L^2 + D1*L^3 with L = ln(R/R25). T in kelvin.",
+    "A": {"b25_85": 3977, "A": -14.6337, "B": 4791.842, "C": -115334, "D": -3730535,
+          "A1": 3.354016e-3, "B1": 2.569850e-4, "C1": 2.620131e-6, "D1": 6.383091e-8},
+    "C": {"b25_85": 4090, "A": -15.5322, "B": 5229.973, "C": -160451, "D": -5414091,
+          "A1": 3.354016e-3, "B1": 2.519107e-4, "C1": 3.510939e-6, "D1": 1.105179e-7}
+  },
+  "thermistors": [
+    {"name": "2.2k B3977 (Vishay NTCLE100E3222)", "vishay": {"r25": 2200, "material": "A"}, "min_c": -40, "max_c": 125},
+    {"name": "4.7k B3977 (Vishay NTCLE100E3472)", "vishay": {"r25": 4700, "material": "A"}, "min_c": -40, "max_c": 125},
+    {"name": "10k B3977 (Vishay NTCLE100E3103)", "vishay": {"r25": 10000, "material": "A"}, "min_c": -40, "max_c": 125},
+    {"name": "33k B4090 (Vishay NTCLE100E3333)", "vishay": {"r25": 33000, "material": "C"}, "min_c": -40, "max_c": 125},
+    {"name": "47k B4090 (Vishay NTCLE100E3473)", "vishay": {"r25": 47000, "material": "C"}, "min_c": -40, "max_c": 125}
+  ]
+}

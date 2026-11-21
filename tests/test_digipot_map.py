@@ -2,27 +2,25 @@ import pytest
 from resistor_emulator import (
     dual_rheostat_resistance,
     dual_rheostat_wiper_codes,
-    pt100_resistance,
     series_rheostat_resistance,
     series_rheostat_wiper_code,
 )
 
 POT_FULL_SCALE_OHMS = 1000.0  # AD5252, one channel
 POT_STEPS = 256
-BASE_OHMS = 100.0  # fixed series resistor setting the 0 deg C baseline
+BASE_OHMS = 0.0  # no fixed series resistor; the wiper resistance alone sets the floor
 WIPER_RESISTANCE_OHMS = 75.0  # AD5252 datasheet typical; ~70 ohm measured on real hardware
 HALF_STEP_OHMS = (POT_FULL_SCALE_OHMS / (POT_STEPS - 1)) / 2.0
 
 ROUND_TRIP_SOURCE = (
-    "Derived: target resistance from pt100Resistance() (IEC 60751), "
+    "Derived: target resistances from 200 to 1000 ohm, "
     "tolerance is half the AD5252's native step size (1 kΩ / 255 positions)"
 )
 CLAMP_SOURCE = "Design requirement: wiper code must never leave the digipot's valid range"
 
 
-@pytest.mark.parametrize("temp_c", list(range(0, 101, 10)))
-def test_wiper_code_round_trip_within_half_step(temp_c, report):
-    target = pt100_resistance(float(temp_c))
+@pytest.mark.parametrize("target", [200.0, 250.0, 333.3, 500.0, 750.0, 1000.0])
+def test_wiper_code_round_trip_within_half_step(target, report):
     code = series_rheostat_wiper_code(
         target, BASE_OHMS, WIPER_RESISTANCE_OHMS, POT_FULL_SCALE_OHMS, POT_STEPS)
     achieved = series_rheostat_resistance(
@@ -30,8 +28,8 @@ def test_wiper_code_round_trip_within_half_step(temp_c, report):
     error = abs(achieved - target)
     passed = error <= HALF_STEP_OHMS + 1e-9
     report(
-        name=f"wiper_code_round_trip({temp_c}°C)",
-        input_value=f"{temp_c}°C (target {target:.4f} Ω)",
+        name=f"wiper_code_round_trip({target} Ω)",
+        input_value=f"target {target:.4f} Ω",
         expected=f"within ±{HALF_STEP_OHMS:.4f} Ω of target",
         found=f"code={code}, achieved={achieved:.4f} Ω, error={error:.4f} Ω",
         source=ROUND_TRIP_SOURCE,
@@ -73,6 +71,28 @@ DUAL_ROUND_TRIP_SOURCE = (
     "tolerance is half the fine digipot's native step size"
 )
 DUAL_CLAMP_SOURCE = "Design requirement: both wiper codes must stay within their valid ranges"
+
+
+def test_dual_wiper_codes_leave_coarse_at_zero_when_fine_alone_covers_it(report):
+    below = dual_rheostat_wiper_codes(
+        DUAL_FLOOR_OHMS + 800.0, DUAL_FLOOR_OHMS, COARSE_FULL_SCALE_OHMS, COARSE_STEPS,
+        FINE_FULL_SCALE_OHMS, FINE_STEPS)
+    above = dual_rheostat_wiper_codes(
+        DUAL_FLOOR_OHMS + 1001.0, DUAL_FLOOR_OHMS, COARSE_FULL_SCALE_OHMS, COARSE_STEPS,
+        FINE_FULL_SCALE_OHMS, FINE_STEPS)
+    passed = below[0] == 0 and below[1] == 204 and above[0] >= 1
+    report(
+        name="dual_wiper_codes_fine_only",
+        input_value="floor + 800 Ω and floor + 1001 Ω",
+        expected="coarse=0 (fine=204) at 800 Ω; coarse >= 1 at 1001 Ω",
+        found=f"800 Ω: {below}, 1001 Ω: {above}",
+        source=(
+            "Bench 2026-10-31: AD5272 codes of 1 or more read about 47 Ω short of "
+            "nominal, so the coarse chip is only used when the fine chip cannot cover it"
+        ),
+        passed=passed,
+    )
+    assert passed
 
 
 @pytest.mark.parametrize("target_ohms", [500.0, 1000.0, 4000.0, 10000.0, 50000.0, 90000.0])

@@ -1,0 +1,1 @@
+../../../src/thermistor_data.inc

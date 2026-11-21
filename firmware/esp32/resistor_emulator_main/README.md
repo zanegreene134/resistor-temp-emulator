@@ -6,10 +6,12 @@ regular files there. Confirm in the integrated terminal with `ls -la`: symlinked
 | File | Real location |
 |---|---|
 | `temperature_controller.cpp/.h` | `../../../src/` |
-| `rtd_curve.cpp/.h` | `../../../src/` |
+| `calibration.cpp/.h` | `../../../src/` |
+| `thermistor_profiles.cpp/.h`, `thermistor_data.inc` | `../../../src/` |
 | `digipot_map.cpp/.h` | `../../../src/` |
 | `digipot_driver.h` | `../../../src/` |
 | `digipot_driver_esp32.cpp/.h` | `../` |
+| `digipot_driver_ad5272_esp32.cpp/.h` | `../` |
 
 They're symlinked rather than copied because Arduino IDE only compiles source files that live
 inside the sketch's own folder. Edit the real file in its real location — editing the symlink edits

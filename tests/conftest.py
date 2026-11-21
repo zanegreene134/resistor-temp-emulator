@@ -9,9 +9,10 @@ LIB_PATH = BUILD_DIR / "libresistoremulator.dylib"
 
 _SOURCES = [
     "src/bindings.cpp",
-    "src/rtd_curve.cpp",
+    "src/calibration.cpp",
     "src/digipot_map.cpp",
     "src/temperature_controller.cpp",
+    "src/thermistor_profiles.cpp",
 ]
 
 

@@ -22,8 +22,9 @@ struct DualRheostatCodes {
 // is set first, to the largest step that doesn't overshoot the target; the
 // fine one then covers the remaining gap. floorOhms is everything always
 // present regardless of either wiper code -- both chips' own wiper
-// resistance plus any fixed resistance between them. Mirrors
-// firmware/esp32/resistance_direct_test_combined.ino.
+// resistance plus any fixed resistance between them. Leaves the coarse
+// code at 0 whenever the fine chip alone can cover the remainder; otherwise
+// matches firmware/esp32/resistance_direct_test_combined.ino.
 DualRheostatCodes dualRheostatWiperCodes(double targetOhms, double floorOhms,
                                           double coarseFullScaleOhms, int coarseSteps,
                                           double fineFullScaleOhms, int fineSteps);
