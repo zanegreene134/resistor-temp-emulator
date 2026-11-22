@@ -60,6 +60,9 @@ def _lib_handle():
         _lib.c_thermistorResistance.restype = ctypes.c_double
         _lib.c_thermistorResistance.argtypes = [ctypes.c_int, ctypes.c_double]
 
+        _lib.c_thermistorTempAtResistance.restype = ctypes.c_double
+        _lib.c_thermistorTempAtResistance.argtypes = [ctypes.c_int, ctypes.c_double]
+
         _lib.c_thermistorTempRange.restype = ctypes.c_int
         _lib.c_thermistorTempRange.argtypes = [
             ctypes.c_int, ctypes.c_double, ctypes.c_double,
@@ -268,3 +271,7 @@ class Rig:
         if not _lib_handle().c_rigSetCodes(self._h, coarse, fine, ctypes.byref(out)):
             raise ValueError(f"codes out of range: coarse {coarse}, fine {fine}")
         return _plain(out)
+
+
+def thermistor_temp_at_resistance(index: int, ohms: float) -> float:
+    return _lib_handle().c_thermistorTempAtResistance(index, ohms)

@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 
 import pytest
 from resistor_emulator import (
@@ -162,3 +163,37 @@ def test_firmware_matches_the_vishay_equation_between_table_points(index, report
         passed=passed,
     )
     assert passed
+
+
+@pytest.mark.parametrize("index", range(5))
+@pytest.mark.parametrize("temp_c", [-30.0, 0.0, 25.0, 60.0, 110.0])
+def test_temperature_from_resistance_round_trips(index, temp_c, report):
+    from resistor_emulator import thermistor_temp_at_resistance
+    lo, hi = thermistor_temp_range(index, 98.0, 101077.0)[1:]
+    if not lo <= temp_c <= hi:
+        pytest.skip("outside this part's reachable span")
+    found = thermistor_temp_at_resistance(index, thermistor_resistance(index, temp_c))
+    passed = abs(found - temp_c) <= 0.001
+    report(
+        name=f"temp_from_resistance({PROFILES[index][0]}k, {temp_c} C)",
+        input_value=f"resistance at {temp_c} C",
+        expected=f"{temp_c} C within 0.001 C",
+        found=f"{found:.4f} C",
+        source="Inverse of the same curve",
+        passed=passed,
+    )
+    assert passed
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_temperature_from_resistance_clamps_to_the_span_ends(index):
+    import json
+    from resistor_emulator import thermistor_temp_at_resistance
+    entry = json.loads((Path(__file__).resolve().parent.parent / "data" / "thermistors.json").read_text())["thermistors"][index]
+    assert thermistor_temp_at_resistance(index, 1e9) == pytest.approx(entry["min_c"], abs=1e-6)
+    assert thermistor_temp_at_resistance(index, 0.001) == pytest.approx(entry["max_c"], abs=1e-6)
+
+
+def test_temperature_from_resistance_bad_profile_is_zero():
+    from resistor_emulator import thermistor_temp_at_resistance
+    assert thermistor_temp_at_resistance(9, 1000.0) == 0.0

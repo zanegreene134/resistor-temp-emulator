@@ -59,6 +59,10 @@ double c_thermistorResistance(int profile, double tempC) {
     return thermistorResistance(profile, tempC);
 }
 
+double c_thermistorTempAtResistance(int profile, double ohms) {
+    return thermistorTempAtResistance(profile, ohms);
+}
+
 int c_thermistorTempRange(int profile, double minOhms, double maxOhms,
                           double* outMinTempC, double* outMaxTempC) {
     return thermistorTempRange(profile, minOhms, maxOhms, outMinTempC, outMaxTempC) ? 1 : 0;

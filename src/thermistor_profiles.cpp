@@ -61,3 +61,18 @@ bool thermistorTempRange(int profile, double minOhms, double maxOhms,
     *maxTempC = thermistorResistance(profile, last) >= minOhms ? last : crossing(minOhms);
     return *minTempC <= *maxTempC;
 }
+
+double thermistorTempAtResistance(int profile, double ohms) {
+    if (!validProfile(profile)) return 0.0;
+    const ThermistorProfile& p = kProfiles[profile];
+    double cold = p.tempsC[0];
+    double hot = p.tempsC[p.count - 1];
+    if (ohms >= thermistorResistance(profile, cold)) return cold;
+    if (ohms <= thermistorResistance(profile, hot)) return hot;
+    // Resistance falls as temperature rises, so bisect.
+    for (int i = 0; i < 60; ++i) {
+        double mid = 0.5 * (cold + hot);
+        if (thermistorResistance(profile, mid) > ohms) cold = mid; else hot = mid;
+    }
+    return 0.5 * (cold + hot);
+}

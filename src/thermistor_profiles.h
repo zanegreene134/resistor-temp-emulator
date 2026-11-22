@@ -17,3 +17,7 @@ double thermistorResistance(int profile, double tempC);
 // not exist or no temperature in that span fits.
 bool thermistorTempRange(int profile, double minOhms, double maxOhms,
                          double* minTempC, double* maxTempC);
+
+// Temperature on the part's own span whose resistance is ohms, clamped to the
+// span ends. 0 for a bad profile index.
+double thermistorTempAtResistance(int profile, double ohms);
