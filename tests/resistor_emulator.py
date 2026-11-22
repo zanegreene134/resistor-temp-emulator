@@ -119,6 +119,9 @@ def _lib_handle():
         _lib.c_rigMockCodes.restype = None
         _lib.c_rigMockCodes.argtypes = [
             ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+        _lib.c_rigMockCallCounts.restype = None
+        _lib.c_rigMockCallCounts.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
         _lib.c_rigFailI2c.restype = None
         _lib.c_rigFailI2c.argtypes = [ctypes.c_void_p, ctypes.c_int]
         _lib.c_rigSetCodes.restype = ctypes.c_int
@@ -284,6 +287,11 @@ class Rig:
     def mock_codes(self) -> tuple[int, int]:
         coarse, fine = ctypes.c_int(), ctypes.c_int()
         _lib_handle().c_rigMockCodes(self._h, ctypes.byref(coarse), ctypes.byref(fine))
+        return coarse.value, fine.value
+
+    def mock_call_counts(self) -> tuple[int, int]:
+        coarse, fine = ctypes.c_int(), ctypes.c_int()
+        _lib_handle().c_rigMockCallCounts(self._h, ctypes.byref(coarse), ctypes.byref(fine))
         return coarse.value, fine.value
 
     def fail_i2c(self, failing: bool):

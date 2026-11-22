@@ -138,6 +138,10 @@ void c_rigMockCodes(void* rig, int* coarse, int* fine) {
     *coarse = static_cast<Rig*>(rig)->coarse.lastCode;
     *fine = static_cast<Rig*>(rig)->fine.lastCode;
 }
+void c_rigMockCallCounts(void* rig, int* coarse, int* fine) {
+    *coarse = static_cast<Rig*>(rig)->coarse.callCount;
+    *fine = static_cast<Rig*>(rig)->fine.callCount;
+}
 void c_rigFailI2c(void* rig, int failing) {
     static_cast<Rig*>(rig)->coarse.failing = failing != 0;
     static_cast<Rig*>(rig)->fine.failing = failing != 0;
