@@ -122,6 +122,12 @@ def _lib_handle():
         _lib.c_rigMockCallCounts.restype = None
         _lib.c_rigMockCallCounts.argtypes = [
             ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+        _lib.c_rigRunSweep.restype = ctypes.c_int
+        _lib.c_rigRunSweep.argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
         _lib.c_rigFailI2c.restype = None
         _lib.c_rigFailI2c.argtypes = [ctypes.c_void_p, ctypes.c_int]
         _lib.c_rigSetCodes.restype = ctypes.c_int
@@ -288,6 +294,22 @@ class Rig:
         coarse, fine = ctypes.c_int(), ctypes.c_int()
         _lib_handle().c_rigMockCodes(self._h, ctypes.byref(coarse), ctypes.byref(fine))
         return coarse.value, fine.value
+
+    def run_sweep(self, profile, from_c, to_c, seconds, mode, tick_ms=50) -> list:
+        """Run a whole sweep on a simulated clock through the controller. One row per tick:
+        time, the sweep's target ohms, the model's ohms for the codes sent, and the codes.
+        Empty if the sweep is refused."""
+        size = int(seconds * 1000 / tick_ms) + 4
+        t = (ctypes.c_double * size)()
+        ohms = (ctypes.c_double * size)()
+        nominal = (ctypes.c_double * size)()
+        coarse = (ctypes.c_int * size)()
+        fine = (ctypes.c_int * size)()
+        n = _lib_handle().c_rigRunSweep(
+            self._h, profile, from_c, to_c, seconds, _MODES.get(mode, -1), tick_ms, size,
+            t, ohms, nominal, coarse, fine)
+        return [SimpleNamespace(t_ms=int(t[i]), ohms=ohms[i], nominal=nominal[i],
+                                coarse=coarse[i], fine=fine[i]) for i in range(n)]
 
     def mock_call_counts(self) -> tuple[int, int]:
         coarse, fine = ctypes.c_int(), ctypes.c_int()

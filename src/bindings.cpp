@@ -142,6 +142,34 @@ void c_rigMockCallCounts(void* rig, int* coarse, int* fine) {
     *coarse = static_cast<Rig*>(rig)->coarse.callCount;
     *fine = static_cast<Rig*>(rig)->fine.callCount;
 }
+// Runs a whole sweep on a simulated clock through the controller. One row per tick, ending on
+// the tick that reaches the end. Returns the row count, or 0 if the sweep is refused.
+int c_rigRunSweep(void* rig, int profile, double fromC, double toC, double seconds, int mode,
+                  int tickMs, int capacity, double* tMs, double* ohms, double* nominal,
+                  int* coarse, int* fine) {
+    if (mode != 0 && mode != 1) return 0;
+    auto& controller = static_cast<Rig*>(rig)->controller;
+    Sweep sweep;
+    if (!sweep.start(profile, fromC, toC, seconds,
+                     mode == 0 ? SweepMode::Temperature : SweepMode::Resistance,
+                     controller.calibration().floorOhms(), controller.calibration().ceilingOhms(), 0)) {
+        return 0;
+    }
+    int n = 0;
+    for (uint32_t now = 0; n < capacity; now += tickMs) {
+        SweepPoint p = sweep.at(now);
+        Target t = controller.setTargetOhms(p.ohms);
+        tMs[n] = now;
+        ohms[n] = p.ohms;
+        nominal[n] = t.nominalOhms;
+        coarse[n] = t.coarseCode;
+        fine[n] = t.fineCode;
+        ++n;
+        if (p.state == SweepState::Finished) break;
+    }
+    return n;
+}
+
 void c_rigFailI2c(void* rig, int failing) {
     static_cast<Rig*>(rig)->coarse.failing = failing != 0;
     static_cast<Rig*>(rig)->fine.failing = failing != 0;
