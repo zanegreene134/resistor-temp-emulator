@@ -7,7 +7,7 @@
 //
 // Build note: Arduino IDE only compiles source files that live inside the
 // sketch's own folder, so temperature_controller.cpp / calibration.cpp /
-// thermistor_profiles.cpp / thermistor_data.inc / digipot_map.cpp /
+// thermistor_profiles.cpp / thermistor_data.inc / calibration_defaults.inc / digipot_map.cpp /
 // digipot_driver.h (all in
 // ../../../src/) and
 // digipot_driver_esp32.cpp/.h, digipot_driver_ad5272_esp32.cpp/.h (in ../)
@@ -160,6 +160,10 @@ target. The correction applies to every mode below.</p>
     server.send(200, "text/html", page);
 }
 
+void handleGetCalibration() {
+    server.send(200, "text/plain", controller.calibration().serialize().c_str());
+}
+
 void handleSetResistance() {
     double ohms;
     if (!parseNumber("ohms", &ohms) || ohms <= 0.0) {
@@ -259,6 +263,7 @@ void setup() {
                   AP_SSID, WiFi.softAPIP().toString().c_str());
 
     server.on("/", HTTP_GET, handleRoot);
+    server.on("/calibration", HTTP_GET, handleGetCalibration);
     server.on("/resistance", HTTP_POST, handleSetResistance);
     server.on("/measurement", HTTP_POST, handleRecordMeasurement);
     server.on("/calibration/reset", HTTP_POST, handleResetCalibration);

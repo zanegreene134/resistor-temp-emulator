@@ -91,9 +91,28 @@ def test_nonsense_readings_are_rejected():
 
 def test_table_stops_growing_at_its_cap():
     cal = Calibration()
-    for i in range(40):
-        cal.record(2000.0 + i * 2400.0, 1930.0 + i * 2400.0)
-    assert cal.point_count() <= 16
+    for i in range(120):
+        cal.record(2000.0 + i * 800.0, 1930.0 + i * 800.0)
+    assert cal.point_count() == 48
+
+
+def test_table_holds_thirty_five_distinct_points(report):
+    cal = Calibration()
+    targets = [1200.0 * (100000.0 / 1200.0) ** (i / 34) for i in range(35)]
+    accepted = sum(cal.record(t + 40.0, t) for t in targets)
+    text = cal.serialize()
+    other = Calibration()
+    passed = accepted == 35 and cal.point_count() >= 35 and other.load(text)
+    report(
+        name="calibration_dense_table",
+        input_value="35 log-spaced readings from 1.2 kΩ to 100 kΩ",
+        expected="all accepted and the table saves and loads again",
+        found=f"accepted {accepted}, points {cal.point_count()}",
+        source="Dense table so straight-line gaps between readings stay small",
+        passed=passed,
+    )
+    assert passed
+    assert other.request_for(5000.0) == pytest.approx(cal.request_for(5000.0))
 
 
 def test_request_never_decreases_after_learning(report):

@@ -6,17 +6,15 @@
 #include <cstdlib>
 
 namespace {
-const double kDefaultOffsetOhms = 37.0;  // 135 modeled, 98 measured
+// kDefaultOffsetOhms, kDefaultMeasured, kDefaultNominal, kDefaultPoints:
+// generated from data/calibration.txt by tools/bake_calibration.py.
+#include "calibration_defaults.inc"
 // Fine chip's reach above the meter floor: 255 steps of about 3.9 ohm, less margin.
 const double kFineOnlySpanOhms = 992.0;
 // Meter floor from about 5 ohm to 635 ohm: the PCB's protection parts add resistance
 // the breadboard did not have.
 const double kMinOffsetOhms = -500.0;
 const double kMaxOffsetOhms = 130.0;
-// Bench data, 2-wire meter, breadboard. Replace by recording readings on the PCB.
-const double kDefaultMeasured[] = {916.0, 9936.0, 49944.0, 101077.0};
-const double kDefaultNominal[] = {1000.0, 10000.0, 50000.0, 101135.0};
-const int kDefaultPoints = 4;
 }  // namespace
 
 void Calibration::reset() {

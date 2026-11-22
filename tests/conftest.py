@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -19,10 +20,17 @@ _SOURCES = [
 @pytest.fixture(scope="session", autouse=True)
 def _build_shared_library():
     BUILD_DIR.mkdir(exist_ok=True)
+    # Build from a copy of src/ with a fixed calibration_defaults.inc, so the tests do
+    # not change when a new calibration is baked into the real defaults.
+    staged = BUILD_DIR / "src_under_test"
+    if staged.exists():
+        shutil.rmtree(staged)
+    shutil.copytree(ROOT / "src", staged, ignore=shutil.ignore_patterns("calibration_defaults.inc"))
+    shutil.copy(ROOT / "tests" / "fixtures" / "calibration_defaults.inc", staged)
     cmd = [
         "g++", "-std=c++17", "-Wall", "-Wextra", "-shared", "-fPIC",
         "-o", str(LIB_PATH),
-        *[str(ROOT / s) for s in _SOURCES],
+        *[str(staged / Path(s).name) for s in _SOURCES],
     ]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if result.returncode != 0:

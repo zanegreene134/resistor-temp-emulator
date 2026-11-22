@@ -36,7 +36,7 @@ public:
     std::string serialize() const;
     bool load(const std::string& text);
 
-    static constexpr int kMaxPoints = 16;
+    static constexpr int kMaxPoints = 48;
     // What the digipot model assumes with both codes at 0.
     static constexpr double kModelFloorOhms = 135.0;
     // Top of the fine-only regime in model ohms (floor + the fine chip's 1 kOhm).

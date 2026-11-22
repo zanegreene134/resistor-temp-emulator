@@ -203,7 +203,7 @@ class Calibration:
         return _lib_handle().c_calFloorOhms(self._h)
 
     def serialize(self) -> str:
-        buf = ctypes.create_string_buffer(1024)
+        buf = ctypes.create_string_buffer(4096)
         _lib_handle().c_calSerialize(self._h, buf, len(buf))
         return buf.value.decode()
 

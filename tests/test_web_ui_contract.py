@@ -161,3 +161,19 @@ def test_wipers_are_parked_at_boot_and_i2c_failures_are_shown(sketch_text, repor
 
 def test_thermistor_list_has_no_hand_written_part_names(sketch_text):
     assert "NTCLE100E3" not in sketch_text and "B3977" not in sketch_text
+
+
+def test_calibration_can_be_read_back_from_the_board(sketch_text, report):
+    route = re.search(r'server\.on\("/calibration",\s*HTTP_GET,\s*(\w+)', sketch_text)
+    body = re.search(r'void ' + (route.group(1) if route else "x") + r'\(\) \{(.*?)\n\}', sketch_text, re.S)
+    passed = bool(route and body and "calibration().serialize()" in body.group(1)
+                  and "text/plain" in body.group(1))
+    report(
+        name="web_ui_calibration_readback",
+        input_value=str(SKETCH_PATH.name),
+        expected="GET /calibration answers with the serialized table as plain text",
+        found="found" if passed else "missing",
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed
