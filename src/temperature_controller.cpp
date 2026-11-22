@@ -14,8 +14,17 @@ Target TemperatureController::setTargetOhms(double desiredOhms) {
     DualRheostatCodes codes = dualRheostatWiperCodes(
         calibration_.requestFor(desiredOhms), kFloorOhms, kCoarseFullScaleOhms, kCoarseSteps,
         kFineFullScaleOhms, kFineSteps);
-    bool coarseOk = coarseDriver_->setWiperCode(coarseChannel_, codes.coarseCode);
-    bool fineOk = fineDriver_->setWiperCode(fineChannel_, codes.fineCode);
+    // A chip already holding its code is left alone, so a slow sweep does not repeat writes.
+    bool coarseOk = true;
+    if (codes.coarseCode != lastCoarseCode_) {
+        coarseOk = coarseDriver_->setWiperCode(coarseChannel_, codes.coarseCode);
+        lastCoarseCode_ = coarseOk ? codes.coarseCode : -1;
+    }
+    bool fineOk = true;
+    if (codes.fineCode != lastFineCode_) {
+        fineOk = fineDriver_->setWiperCode(fineChannel_, codes.fineCode);
+        lastFineCode_ = fineOk ? codes.fineCode : -1;
+    }
 
     lastTarget_.ohms = desiredOhms;
     lastTarget_.nominalOhms = dualRheostatResistance(
@@ -39,6 +48,8 @@ bool TemperatureController::recordMeasurement(double measuredOhms) {
 bool TemperatureController::park() {
     bool coarseOk = coarseDriver_->setWiperCode(coarseChannel_, 0);
     bool fineOk = fineDriver_->setWiperCode(fineChannel_, 0);
+    lastCoarseCode_ = coarseOk ? 0 : -1;
+    lastFineCode_ = fineOk ? 0 : -1;
     hasTarget_ = false;
     return coarseOk && fineOk;
 }
@@ -49,6 +60,8 @@ bool TemperatureController::setCodes(int coarseCode, int fineCode, Target* resul
 
     bool coarseOk = coarseDriver_->setWiperCode(coarseChannel_, coarseCode);
     bool fineOk = fineDriver_->setWiperCode(fineChannel_, fineCode);
+    lastCoarseCode_ = coarseOk ? coarseCode : -1;
+    lastFineCode_ = fineOk ? fineCode : -1;
     double nominal = dualRheostatResistance({coarseCode, fineCode}, kFloorOhms,
                                             kCoarseFullScaleOhms, kCoarseSteps,
                                             kFineFullScaleOhms, kFineSteps);

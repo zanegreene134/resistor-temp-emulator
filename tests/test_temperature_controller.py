@@ -78,3 +78,57 @@ def test_raw_codes_out_of_range_are_refused_and_nothing_is_sent(coarse, fine):
     with pytest.raises(ValueError):
         rig.set_codes(coarse, fine)
     assert rig.mock_codes() == before
+
+
+def test_the_same_target_twice_writes_each_chip_once(report):
+    rig = Rig()
+    rig.set_ohms(5000.0)
+    rig.set_ohms(5000.0)
+    counts = rig.mock_call_counts()
+    passed = counts == (1, 1)
+    report(
+        name="controller_skips_unchanged_codes",
+        input_value="5000 Ω set twice",
+        expected="one write per chip",
+        found=f"writes (coarse, fine) = {counts}",
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed
+
+
+def test_only_the_chip_whose_code_changed_is_written():
+    rig = Rig()
+    first = rig.set_ohms(5000.0)
+    second = rig.set_ohms(5000.0 + 3.9)  # one fine step, same coarse code
+    assert second.coarse == first.coarse and second.fine != first.fine
+    assert rig.mock_call_counts() == (1, 2)
+
+
+def test_after_park_both_chips_are_written_by_a_target_that_needs_both():
+    rig = Rig()
+    rig.set_ohms(10000.0)
+    rig.park()
+    before = rig.mock_call_counts()
+    t = rig.set_ohms(10000.0)
+    after = rig.mock_call_counts()
+    assert t.coarse >= 1 and t.fine >= 1
+    assert (after[0] - before[0], after[1] - before[1]) == (1, 1)
+
+
+def test_a_failed_write_is_not_remembered_as_sent(report):
+    rig = Rig()
+    rig.fail_i2c(True)
+    failed = rig.set_ohms(500.0)
+    rig.fail_i2c(False)
+    again = rig.set_ohms(500.0)
+    passed = (not failed.i2c_ok) and again.i2c_ok and rig.mock_call_counts()[1] == 1
+    report(
+        name="controller_retries_after_a_failed_write",
+        input_value="500 Ω while the chips do not answer, then again after they do",
+        expected="the second call really writes, and reports ok",
+        found=f"first ok={failed.i2c_ok}, second ok={again.i2c_ok}, fine writes {rig.mock_call_counts()[1]}",
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed

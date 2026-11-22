@@ -7,7 +7,7 @@
 //
 // Build note: Arduino IDE only compiles source files that live inside the
 // sketch's own folder, so temperature_controller.cpp / calibration.cpp /
-// thermistor_profiles.cpp / thermistor_data.inc / calibration_defaults.inc / digipot_map.cpp /
+// thermistor_profiles.cpp / thermistor_data.inc / calibration_defaults.inc / sweep.cpp / digipot_map.cpp /
 // digipot_driver.h (all in
 // ../../../src/) and
 // digipot_driver_esp32.cpp/.h, digipot_driver_ad5272_esp32.cpp/.h (in ../)
@@ -26,6 +26,7 @@
 
 #include "digipot_driver_esp32.h"
 #include "digipot_driver_ad5272_esp32.h"
+#include "sweep.h"
 #include "temperature_controller.h"
 #include "thermistor_profiles.h"
 
@@ -47,6 +48,14 @@ TemperatureController controller(&coarseDriver, COARSE_CHANNEL, &fineDriver, FIN
 
 WebServer server(80);
 Preferences prefs;
+
+// The sweep moves one thermistor between two temperatures over a set time. loop() ticks it
+// every TICK_MS; progress comes from the clock, so a late tick does not shift it.
+Sweep sweep;
+SweepPoint sweepPoint = {0.0, 0.0, 0.0, SweepState::Idle};
+double sweepSeconds = 0.0;
+uint32_t lastTickMs = 0;
+const uint32_t TICK_MS = 50;
 
 // What the last request did, shown at the top of the page.
 String lastSummary = "Nothing set yet.";
@@ -146,6 +155,42 @@ target. The correction applies to every mode below.</p>
   <input type="number" step="any" id="ntcC" name="ntcC" required>
   <button type="submit">Set</button>
 </form>
+<h2>Sweep</h2>
+<p>Moves a part from one temperature to another over a set time and holds the end value. Constant
+temperature rate is what a real bath does; constant resistance rate gives a steady ohms per second.</p>
+<form action="/sweep" method="POST">
+  <label for="sweepProfile">Part:</label>
+  <select name="profile" id="sweepProfile">)HTML";
+    page += thermistorOptions();
+    page += R"HTML(</select>
+  <label for="fromC">From (&deg;C):</label>
+  <input type="number" step="any" id="fromC" name="fromC" required>
+  <label for="toC">To (&deg;C):</label>
+  <input type="number" step="any" id="toC" name="toC" required>
+  <label for="seconds">Over (s):</label>
+  <input type="number" step="any" min="1" max="3600" id="seconds" name="seconds" required>
+  <select name="mode" id="mode">
+    <option value="temperature">Constant temperature rate</option>
+    <option value="resistance">Constant resistance rate</option>
+  </select>
+  <button type="submit">Start</button>
+</form>
+<form action="/sweep/stop" method="POST">
+  <button type="submit">Stop</button>
+</form>
+<p id="sweepLine">Sweep: idle</p>
+<script>
+function showStatus() {
+  fetch('/status').then(function (r) { return r.text(); }).then(function (t) {
+    var p = t.split(' '), line = 'Sweep: idle';
+    if (p[0] === 'running') line = 'Sweep: ' + p[1] + ' C, ' + p[2] + ' ohm (' + p[3] + ' of ' + p[4] + ' s)';
+    if (p[0] === 'finished') line = 'Sweep done: ' + p[1] + ' C, ' + p[2] + ' ohm';
+    document.getElementById('sweepLine').textContent = line;
+  }).catch(function () {});
+}
+setInterval(showStatus, 500);
+showStatus();
+</script>
 <h2>Raw codes (bring-up)</h2>
 <p>Sends the codes as typed, with no calibration. Coarse 0 to 1023, fine 0 to 255.</p>
 <form action="/codes" method="POST">
@@ -160,6 +205,85 @@ target. The correction applies to every mode below.</p>
     server.send(200, "text/html", page);
 }
 
+// One step of a running sweep: set the target for this moment. Runs once more on the
+// tick that reaches the end, which sets the exact end value, then stops ticking.
+void tickSweep() {
+    if (sweep.state() != SweepState::Running) return;
+    uint32_t now = millis();
+    if (now - lastTickMs < TICK_MS) return;
+    lastTickMs = now;
+    sweepPoint = sweep.at(now);
+    controller.setTargetOhms(sweepPoint.ohms);
+}
+
+// Plain one-line state for the page's script: idle, running <C> <ohm> <elapsed> <total>,
+// or finished <C> <ohm>.
+void handleStatus() {
+    String line = "idle";
+    if (sweep.state() == SweepState::Running) {
+        line = "running " + String(sweepPoint.tempC, 1) + " " + String(sweepPoint.ohms, 1) + " " +
+               String(sweepPoint.progress * sweepSeconds, 1) + " " + String(sweepSeconds, 1);
+    } else if (sweep.state() == SweepState::Finished) {
+        line = "finished " + String(sweepPoint.tempC, 1) + " " + String(sweepPoint.ohms, 1);
+    }
+    server.send(200, "text/plain", line);
+}
+
+void handleSweep() {
+    double profile, fromC, toC, seconds;
+    if (!parseNumber("profile", &profile) || profile < 0 || profile >= thermistorProfileCount() ||
+        profile != floor(profile)) {
+        server.send(400, "text/plain", "Pick a listed part");
+        return;
+    }
+    if (!parseNumber("fromC", &fromC) || !parseNumber("toC", &toC)) {
+        server.send(400, "text/plain", "fromC and toC must be numbers");
+        return;
+    }
+    if (!parseNumber("seconds", &seconds) || seconds < Sweep::kMinSeconds || seconds > Sweep::kMaxSeconds) {
+        server.send(400, "text/plain", "seconds must be a number from 1 to 3600");
+        return;
+    }
+    String mode = server.arg("mode");
+    if (mode != "temperature" && mode != "resistance") {
+        server.send(400, "text/plain", "mode must be temperature or resistance");
+        return;
+    }
+    double lowC = 0.0, highC = 0.0;
+    int part = static_cast<int>(profile);
+    if (!thermistorTempRange(part, floorOhms(), ceilingOhms(), &lowC, &highC)) {
+        server.send(400, "text/plain", "This part cannot be reached with the current calibration");
+        return;
+    }
+    if (fromC < lowC || fromC > highC || toC < lowC || toC > highC) {
+        server.send(400, "text/plain", "Temperatures must be between " + String(lowC, 1) + " and " +
+                    String(highC, 1) + " C for this part");
+        return;
+    }
+    uint32_t now = millis();
+    if (!sweep.start(part, fromC, toC, seconds,
+                     mode == "temperature" ? SweepMode::Temperature : SweepMode::Resistance,
+                     floorOhms(), ceilingOhms(), now)) {
+        server.send(400, "text/plain", "Sweep refused");
+        return;
+    }
+    lastProfile = part;
+    sweepSeconds = seconds;
+    lastTickMs = now;
+    sweepPoint = sweep.at(now);
+    controller.setTargetOhms(sweepPoint.ohms);
+    lastSummary = "Sweeping " + String(thermistorProfileName(part)) + " from " + String(fromC, 1) +
+                  " to " + String(toC, 1) + " C over " + String(seconds, 1) + " s.";
+    Serial.printf("Sweep part %d, %.1f to %.1f C, %.1f s, %s.\n", part, fromC, toC, seconds, mode.c_str());
+    redirectHome();
+}
+
+void handleSweepStop() {
+    sweep.stop();
+    lastSummary = "Sweep stopped. The last value is held.";
+    redirectHome();
+}
+
 void handleGetCalibration() {
     server.send(200, "text/plain", controller.calibration().serialize().c_str());
 }
@@ -170,6 +294,7 @@ void handleSetResistance() {
         server.send(400, "text/plain", "ohms must be a positive number");
         return;
     }
+    sweep.stop();
     controller.setTargetOhms(ohms);
     lastSummary = "Resistance target " + String(ohms, 1) + " ohm. Read the meter and record it.";
     Serial.printf("Set target resistance to %.2f ohm.\n", ohms);
@@ -188,6 +313,7 @@ void handleRecordMeasurement() {
                     "out of order with the saved points.");
         return;
     }
+    sweep.stop();
     saveCalibration();
     lastSummary = "Recorded " + String(measured, 1) + " ohm and set the target again.";
     Serial.printf("Recorded meter reading %.2f ohm.\n", measured);
@@ -195,6 +321,7 @@ void handleRecordMeasurement() {
 }
 
 void handleResetCalibration() {
+    sweep.stop();
     controller.calibration().reset();
     saveCalibration();
     if (controller.hasTarget()) controller.setTargetOhms(controller.lastTarget().ohms);
@@ -207,10 +334,12 @@ void handleSetCodes() {
     Target t;
     if (!parseNumber("coarse", &coarse) || !parseNumber("fine", &fine) ||
         coarse != floor(coarse) || fine != floor(fine) ||
-        !controller.setCodes(static_cast<int>(coarse), static_cast<int>(fine), &t)) {
+        coarse < 0 || coarse > 1023 || fine < 0 || fine > 255) {
         server.send(400, "text/plain", "coarse must be a whole number 0 to 1023 and fine 0 to 255");
         return;
     }
+    sweep.stop();
+    controller.setCodes(static_cast<int>(coarse), static_cast<int>(fine), &t);
     lastSummary = "Raw codes sent: coarse " + String(static_cast<int>(coarse)) + ", fine " +
                   String(static_cast<int>(fine)) + ", about " + String(t.nominalOhms, 1) +
                   " ohm by the model (the meter will differ by the calibration).";
@@ -226,6 +355,7 @@ void handleSetThermistor() {
         server.send(400, "text/plain", "Pick a listed part and enter a temperature");
         return;
     }
+    sweep.stop();
     lastProfile = static_cast<int>(profile);
     Target t = controller.setTargetThermistorTempC(lastProfile, tempC);
     lastSummary = String(thermistorProfileName(lastProfile)) + " at " + String(tempC, 1) +
@@ -269,9 +399,13 @@ void setup() {
     server.on("/calibration/reset", HTTP_POST, handleResetCalibration);
     server.on("/codes", HTTP_POST, handleSetCodes);
     server.on("/thermistor", HTTP_POST, handleSetThermistor);
+    server.on("/sweep", HTTP_POST, handleSweep);
+    server.on("/sweep/stop", HTTP_POST, handleSweepStop);
+    server.on("/status", HTTP_GET, handleStatus);
     server.begin();
 }
 
 void loop() {
     server.handleClient();
+    tickSweep();
 }

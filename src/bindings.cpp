@@ -4,6 +4,7 @@
 #include "digipot_map.h"
 #include "mock_digipot_driver.h"
 #include "thermistor_profiles.h"
+#include "sweep.h"
 #include "temperature_controller.h"
 
 extern "C" {
@@ -59,6 +60,10 @@ double c_thermistorResistance(int profile, double tempC) {
     return thermistorResistance(profile, tempC);
 }
 
+double c_thermistorTempAtResistance(int profile, double ohms) {
+    return thermistorTempAtResistance(profile, ohms);
+}
+
 int c_thermistorTempRange(int profile, double minOhms, double maxOhms,
                           double* outMinTempC, double* outMaxTempC) {
     return thermistorTempRange(profile, minOhms, maxOhms, outMinTempC, outMaxTempC) ? 1 : 0;
@@ -75,6 +80,7 @@ int c_calRecord(void* cal, double nominalOhms, double measuredOhms) {
 }
 int c_calPointCount(void* cal) { return static_cast<Calibration*>(cal)->pointCount(); }
 double c_calFloorOhms(void* cal) { return static_cast<Calibration*>(cal)->floorOhms(); }
+double c_calCeilingOhms(void* cal) { return static_cast<Calibration*>(cal)->ceilingOhms(); }
 int c_calSerialize(void* cal, char* out, int size) {
     std::string text = static_cast<Calibration*>(cal)->serialize();
     std::snprintf(out, size, "%s", text.c_str());
@@ -133,6 +139,38 @@ void c_rigMockCodes(void* rig, int* coarse, int* fine) {
     *coarse = static_cast<Rig*>(rig)->coarse.lastCode;
     *fine = static_cast<Rig*>(rig)->fine.lastCode;
 }
+void c_rigMockCallCounts(void* rig, int* coarse, int* fine) {
+    *coarse = static_cast<Rig*>(rig)->coarse.callCount;
+    *fine = static_cast<Rig*>(rig)->fine.callCount;
+}
+// Runs a whole sweep on a simulated clock through the controller. One row per tick, ending on
+// the tick that reaches the end. Returns the row count, or 0 if the sweep is refused.
+int c_rigRunSweep(void* rig, int profile, double fromC, double toC, double seconds, int mode,
+                  int tickMs, int capacity, double* tMs, double* ohms, double* nominal,
+                  int* coarse, int* fine) {
+    if (mode != 0 && mode != 1) return 0;
+    auto& controller = static_cast<Rig*>(rig)->controller;
+    Sweep sweep;
+    if (!sweep.start(profile, fromC, toC, seconds,
+                     mode == 0 ? SweepMode::Temperature : SweepMode::Resistance,
+                     controller.calibration().floorOhms(), controller.calibration().ceilingOhms(), 0)) {
+        return 0;
+    }
+    int n = 0;
+    for (uint32_t now = 0; n < capacity; now += tickMs) {
+        SweepPoint p = sweep.at(now);
+        Target t = controller.setTargetOhms(p.ohms);
+        tMs[n] = now;
+        ohms[n] = p.ohms;
+        nominal[n] = t.nominalOhms;
+        coarse[n] = t.coarseCode;
+        fine[n] = t.fineCode;
+        ++n;
+        if (p.state == SweepState::Finished) break;
+    }
+    return n;
+}
+
 void c_rigFailI2c(void* rig, int failing) {
     static_cast<Rig*>(rig)->coarse.failing = failing != 0;
     static_cast<Rig*>(rig)->fine.failing = failing != 0;
@@ -142,6 +180,30 @@ int c_rigSetCodes(void* rig, int coarse, int fine, RigResult* out) {
     if (!static_cast<Rig*>(rig)->controller.setCodes(coarse, fine, &t)) return 0;
     fillResult(t, out);
     return 1;
+}
+
+struct SweepResult {
+    double tempC;
+    double ohms;
+    double progress;
+    int state;
+};
+
+void* c_sweepNew() { return new Sweep(); }
+void c_sweepFree(void* sweep) { delete static_cast<Sweep*>(sweep); }
+// mode: 0 temperature, 1 resistance; anything else is refused.
+int c_sweepStart(void* sweep, int profile, double fromC, double toC, double seconds, int mode,
+                 double minOhms, double maxOhms, uint32_t nowMs) {
+    if (mode != 0 && mode != 1) return 0;
+    return static_cast<Sweep*>(sweep)->start(profile, fromC, toC, seconds,
+                                            mode == 0 ? SweepMode::Temperature : SweepMode::Resistance,
+                                            minOhms, maxOhms, nowMs) ? 1 : 0;
+}
+void c_sweepStop(void* sweep) { static_cast<Sweep*>(sweep)->stop(); }
+int c_sweepState(void* sweep) { return static_cast<int>(static_cast<Sweep*>(sweep)->state()); }
+void c_sweepAt(void* sweep, uint32_t nowMs, SweepResult* out) {
+    SweepPoint p = static_cast<Sweep*>(sweep)->at(nowMs);
+    *out = {p.tempC, p.ohms, p.progress, static_cast<int>(p.state)};
 }
 
 }  // extern "C"

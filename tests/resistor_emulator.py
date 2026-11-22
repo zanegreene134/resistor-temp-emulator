@@ -6,6 +6,14 @@ from pathlib import Path
 _lib = None
 
 
+class _SweepResult(ctypes.Structure):
+    _fields_ = [("temp_c", ctypes.c_double), ("ohms", ctypes.c_double),
+                ("progress", ctypes.c_double), ("state", ctypes.c_int)]
+
+
+IDLE, RUNNING, FINISHED = 0, 1, 2
+
+
 class _RigResult(ctypes.Structure):
     _fields_ = [("ohms", ctypes.c_double), ("nominal", ctypes.c_double),
                 ("reachable", ctypes.c_int), ("coarse", ctypes.c_int), ("fine", ctypes.c_int),
@@ -60,6 +68,9 @@ def _lib_handle():
         _lib.c_thermistorResistance.restype = ctypes.c_double
         _lib.c_thermistorResistance.argtypes = [ctypes.c_int, ctypes.c_double]
 
+        _lib.c_thermistorTempAtResistance.restype = ctypes.c_double
+        _lib.c_thermistorTempAtResistance.argtypes = [ctypes.c_int, ctypes.c_double]
+
         _lib.c_thermistorTempRange.restype = ctypes.c_int
         _lib.c_thermistorTempRange.argtypes = [
             ctypes.c_int, ctypes.c_double, ctypes.c_double,
@@ -80,6 +91,8 @@ def _lib_handle():
         _lib.c_calPointCount.argtypes = [ctypes.c_void_p]
         _lib.c_calFloorOhms.restype = ctypes.c_double
         _lib.c_calFloorOhms.argtypes = [ctypes.c_void_p]
+        _lib.c_calCeilingOhms.restype = ctypes.c_double
+        _lib.c_calCeilingOhms.argtypes = [ctypes.c_void_p]
         _lib.c_calSerialize.restype = ctypes.c_int
         _lib.c_calSerialize.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
         _lib.c_calLoad.restype = ctypes.c_int
@@ -108,11 +121,35 @@ def _lib_handle():
         _lib.c_rigMockCodes.restype = None
         _lib.c_rigMockCodes.argtypes = [
             ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+        _lib.c_rigMockCallCounts.restype = None
+        _lib.c_rigMockCallCounts.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+        _lib.c_rigRunSweep.restype = ctypes.c_int
+        _lib.c_rigRunSweep.argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
         _lib.c_rigFailI2c.restype = None
         _lib.c_rigFailI2c.argtypes = [ctypes.c_void_p, ctypes.c_int]
         _lib.c_rigSetCodes.restype = ctypes.c_int
         _lib.c_rigSetCodes.argtypes = [
             ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(_RigResult)]
+
+        _lib.c_sweepNew.restype = ctypes.c_void_p
+        _lib.c_sweepNew.argtypes = []
+        _lib.c_sweepFree.restype = None
+        _lib.c_sweepFree.argtypes = [ctypes.c_void_p]
+        _lib.c_sweepStart.restype = ctypes.c_int
+        _lib.c_sweepStart.argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_int, ctypes.c_double, ctypes.c_double, ctypes.c_uint32]
+        _lib.c_sweepStop.restype = None
+        _lib.c_sweepStop.argtypes = [ctypes.c_void_p]
+        _lib.c_sweepState.restype = ctypes.c_int
+        _lib.c_sweepState.argtypes = [ctypes.c_void_p]
+        _lib.c_sweepAt.restype = None
+        _lib.c_sweepAt.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_SweepResult)]
     return _lib
 
 
@@ -202,6 +239,9 @@ class Calibration:
     def floor_ohms(self) -> float:
         return _lib_handle().c_calFloorOhms(self._h)
 
+    def ceiling_ohms(self) -> float:
+        return _lib_handle().c_calCeilingOhms(self._h)
+
     def serialize(self) -> str:
         buf = ctypes.create_string_buffer(4096)
         _lib_handle().c_calSerialize(self._h, buf, len(buf))
@@ -260,6 +300,27 @@ class Rig:
         _lib_handle().c_rigMockCodes(self._h, ctypes.byref(coarse), ctypes.byref(fine))
         return coarse.value, fine.value
 
+    def run_sweep(self, profile, from_c, to_c, seconds, mode, tick_ms=50) -> list:
+        """Run a whole sweep on a simulated clock through the controller. One row per tick:
+        time, the sweep's target ohms, the model's ohms for the codes sent, and the codes.
+        Empty if the sweep is refused."""
+        size = int(seconds * 1000 / tick_ms) + 4
+        t = (ctypes.c_double * size)()
+        ohms = (ctypes.c_double * size)()
+        nominal = (ctypes.c_double * size)()
+        coarse = (ctypes.c_int * size)()
+        fine = (ctypes.c_int * size)()
+        n = _lib_handle().c_rigRunSweep(
+            self._h, profile, from_c, to_c, seconds, _MODES.get(mode, -1), tick_ms, size,
+            t, ohms, nominal, coarse, fine)
+        return [SimpleNamespace(t_ms=int(t[i]), ohms=ohms[i], nominal=nominal[i],
+                                coarse=coarse[i], fine=fine[i]) for i in range(n)]
+
+    def mock_call_counts(self) -> tuple[int, int]:
+        coarse, fine = ctypes.c_int(), ctypes.c_int()
+        _lib_handle().c_rigMockCallCounts(self._h, ctypes.byref(coarse), ctypes.byref(fine))
+        return coarse.value, fine.value
+
     def fail_i2c(self, failing: bool):
         _lib_handle().c_rigFailI2c(self._h, 1 if failing else 0)
 
@@ -268,3 +329,37 @@ class Rig:
         if not _lib_handle().c_rigSetCodes(self._h, coarse, fine, ctypes.byref(out)):
             raise ValueError(f"codes out of range: coarse {coarse}, fine {fine}")
         return _plain(out)
+
+
+def thermistor_temp_at_resistance(index: int, ohms: float) -> float:
+    return _lib_handle().c_thermistorTempAtResistance(index, ohms)
+
+
+_MODES = {"temperature": 0, "resistance": 1}
+
+
+class SweepHandle:
+    """Handle to the C++ Sweep engine."""
+
+    def __init__(self):
+        self._h = _lib_handle().c_sweepNew()
+
+    def __del__(self):
+        if getattr(self, "_h", None):
+            _lib_handle().c_sweepFree(self._h)
+
+    def start(self, profile, from_c, to_c, seconds, mode, min_ohms, max_ohms, now_ms) -> bool:
+        return bool(_lib_handle().c_sweepStart(
+            self._h, profile, from_c, to_c, seconds, _MODES.get(mode, -1), min_ohms, max_ohms,
+            now_ms & 0xFFFFFFFF))
+
+    def stop(self):
+        _lib_handle().c_sweepStop(self._h)
+
+    def state(self) -> int:
+        return _lib_handle().c_sweepState(self._h)
+
+    def at(self, now_ms) -> SimpleNamespace:
+        out = _SweepResult()
+        _lib_handle().c_sweepAt(self._h, now_ms & 0xFFFFFFFF, ctypes.byref(out))
+        return SimpleNamespace(temp_c=out.temp_c, ohms=out.ohms, progress=out.progress, state=out.state)

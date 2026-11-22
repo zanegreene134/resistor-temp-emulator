@@ -60,6 +60,9 @@ private:
     Calibration calibration_;
     Target lastTarget_ = {0.0, 0.0, false, true, 0, 0};
     bool hasTarget_ = false;
+    // Last code each chip really took, or -1 if unknown (never written, or the write failed).
+    int lastCoarseCode_ = -1;
+    int lastFineCode_ = -1;
 
     static constexpr double kCoarseFullScaleOhms = 100000.0;
     static constexpr int kCoarseSteps = 1024;

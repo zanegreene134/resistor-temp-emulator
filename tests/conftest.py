@@ -14,6 +14,7 @@ _SOURCES = [
     "src/digipot_map.cpp",
     "src/temperature_controller.cpp",
     "src/thermistor_profiles.cpp",
+    "src/sweep.cpp",
 ]
 
 
