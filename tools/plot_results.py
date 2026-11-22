@@ -77,6 +77,24 @@ def summarize(rows, after_only=False):
             "mean_abs_pct": sum(errors) / len(errors) if errors else 0.0}
 
 
+def error_label(error_pct):
+    """Signed error as printed next to a point. A value that rounds to zero has no sign."""
+    text = f"{error_pct:+.2f}%"
+    return "0.00%" if text in ("+0.00%", "-0.00%") else text
+
+
+def latest_per_part(paths):
+    """{part: rows}. A part swept more than once keeps its newest run (file names start
+    with a timestamp). Parts come out in the order of data/thermistors.json."""
+    newest = {}
+    for path in sorted(paths, key=lambda p: Path(p).name):
+        for part, rows in group_by_part(load_rows(path)).items():
+            newest[part] = rows
+    order = [e["name"] for e in json.loads((ROOT / "data" / "thermistors.json").read_text())["thermistors"]]
+    rank = {name: i for i, name in enumerate(order)}
+    return dict(sorted(newest.items(), key=lambda item: rank.get(item[0], len(rank))))
+
+
 def short_name(name):
     return name.split(" (")[0]
 
@@ -177,6 +195,84 @@ def plot_thermistors(rows, out, title="Thermistor emulation"):
     return Path(out)
 
 
+# Where an error label may go, in the order tried: (dx, dy in points, horizontal, vertical alignment).
+# These curves fall to the right, so the areas above-right and below-left of a point are clear;
+# above-left and below-right are where the line runs.
+_LABEL_SLOTS = [(6, 7, "left", "bottom"), (-6, -7, "right", "top"),
+                (6, 21, "left", "bottom"), (-6, -21, "right", "top"),
+                (6, 35, "left", "bottom"), (-6, -35, "right", "top"),
+                (6, 49, "left", "bottom"), (-6, -49, "right", "top")]
+
+
+def _place_labels(fig, ax, rows):
+    """Error label beside each point, in the first slot whose measured on-screen box misses every label
+    already placed and stays inside the axes. Slots beyond the first two get a thin leader line."""
+    renderer = fig.canvas.get_renderer()
+    inside = ax.get_window_extent(renderer)
+    placed = []
+    for r in rows:
+        for index, (dx, dy, ha, va) in enumerate(_LABEL_SLOTS):
+            note = ax.annotate(
+                error_label(r["error_pct"]), (r["temp_c"], r["reading"]), textcoords="offset points",
+                xytext=(dx, dy), ha=ha, va=va, fontsize=8, color=INK,
+                fontweight="bold" if abs(r["error_pct"]) >= 1.0 else "normal",
+                arrowprops=dict(arrowstyle="-", color=INK_2, linewidth=0.5, shrinkA=0, shrinkB=3)
+                if index > 1 else None)
+            box = note.get_window_extent(renderer).expanded(1.1, 1.3)
+            fits = inside.x0 <= box.x0 and box.x1 <= inside.x1 + 40 and inside.y0 <= box.y0 and box.y1 <= inside.y1
+            if index == len(_LABEL_SLOTS) - 1 or (fits and not any(box.overlaps(o) for o in placed)):
+                placed.append(box)
+                break
+            note.remove()
+
+
+def plot_parts(parts, out, title="Thermistor emulation: datasheet curve, measured points, error"):
+    """One panel per part: the datasheet curve, the measured points, and the error at each point."""
+    import matplotlib.pyplot as plt
+    data = json.loads((ROOT / "data" / "thermistors.json").read_text())
+    entries = {e["name"]: e for e in data["thermistors"]}
+    columns = 3 if len(parts) > 2 else len(parts)
+    rows_n = -(-len(parts) // columns)
+    fig, axes = plt.subplots(rows_n, columns, figsize=(5.6 * columns, 4.6 * rows_n), facecolor=SURFACE,
+                             squeeze=False)
+    fig.suptitle(title, x=0.01, ha="left", fontsize=14, color=INK)
+    flat = list(axes.flat)
+    for ax, (name, rows) in zip(flat, parts.items()):
+        temps = [r["temp_c"] for r in rows]
+        lo, hi = min(temps), max(temps)
+        pad = 0.06 * (hi - lo or 1)
+        if name in entries:
+            entry = entries[name]
+            start, stop = lo - pad, hi + pad
+            if "vishay" in entry:
+                start, stop = max(start, float(entry.get("min_c", start))), min(stop, float(entry.get("max_c", stop)))
+            span = [start + (stop - start) * i / 240 for i in range(241)]
+            ax.plot(span, [bench.expected_resistance(entry, t, data["materials"]) for t in span],
+                    color=INK_2, linewidth=1.3, label="Datasheet curve", zorder=2)
+        ax.plot(temps, [r["reading"] for r in rows], "o", color=SERIES[0], markersize=6.5,
+                markeredgecolor=SURFACE, markeredgewidth=1.2, label="Measured", zorder=3)
+        stats = summarize(rows)
+        _style(ax, "Temperature (C)", "Resistance (ohm)", short_name(name))
+        ax.set_yscale("log")
+        ax.margins(x=0.08, y=0.12)
+        ax.text(0.97, 0.96, f"mean {stats['mean_abs_pct']:.2f}%   worst {stats['worst_pct']:+.2f}%",
+                transform=ax.transAxes, ha="right", va="top", fontsize=8.5, color=INK_2)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    for ax, rows in zip(flat, parts.values()):
+        _place_labels(fig, ax, rows)
+    for ax in flat[len(parts):]:
+        ax.axis("off")
+    if len(flat) > len(parts):
+        note = flat[len(parts)]
+        h, l = flat[0].get_legend_handles_labels()
+        note.legend(h, l, loc="upper left", frameon=False, fontsize=10)
+        note.text(0.0, 0.55, "Number beside each point: measured minus\ndatasheet, as a percent of the datasheet.\n"
+                  "Bold: 1% or more.", transform=note.transAxes, fontsize=9, color=INK_2, va="top")
+    fig.savefig(out, dpi=200, facecolor=SURFACE)
+    plt.close(fig)
+    return Path(out)
+
+
 def make_figures(paths, out_dir):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -198,6 +294,8 @@ def make_figures(paths, out_dir):
                                            else "Resistance accuracy"))
     if thermistor_rows:
         outputs.append(plot_thermistors(thermistor_rows, out_dir / "thermistors.png"))
+        thermistor_paths = [p for p in paths if "part" in (load_rows(p) or [{}])[0]]
+        outputs.append(plot_parts(latest_per_part(thermistor_paths), out_dir / "thermistors_per_part.png"))
     return outputs
 
 

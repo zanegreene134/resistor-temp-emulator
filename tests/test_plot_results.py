@@ -72,7 +72,7 @@ def test_figures_are_written_as_png_files(tmp_path):
     cal = write(tmp_path / "cal.csv", CALIBRATE_ROWS)
     therm = write(tmp_path / "therm.csv", THERM_ROWS)
     outputs = pr.make_figures([cal, therm], tmp_path / "figs")
-    assert len(outputs) == 2
+    assert len(outputs) == 3
     for path in outputs:
         assert path.suffix == ".png" and path.stat().st_size > 8000
 
@@ -89,3 +89,33 @@ def test_summary_reports_worst_and_mean_error_per_run():
     assert s["points"] == 6 and s["worst_pct"] == pytest.approx(0.4) and s["mean_abs_pct"] == pytest.approx(0.35)
     after = pr.summarize(CALIBRATE_ROWS, after_only=True)
     assert after["points"] == 2 and after["worst_pct"] == pytest.approx(0.2)
+
+
+def test_error_labels_show_the_sign_and_two_decimals():
+    assert pr.error_label(0.184) == "+0.18%"
+    assert pr.error_label(-1.005) == "-1.00%"
+    assert pr.error_label(0.0) == "0.00%"
+    assert pr.error_label(-0.004) == "0.00%"
+
+
+def test_latest_run_per_part_wins_when_a_part_was_swept_twice(tmp_path):
+    old = write(tmp_path / "20261122-100000-sweep-thermistor.csv", [dict(r, error_pct=9.0) for r in THERM_ROWS])
+    new = write(tmp_path / "20261122-110000-sweep-thermistor.csv", THERM_ROWS[:3])
+    parts = pr.latest_per_part([new, old])
+    ten_k = parts["10k B3977 (Vishay NTCLE100E3103)"]
+    assert len(ten_k) == 3 and all(r["error_pct"] == 0.4 for r in ten_k)
+    assert len(parts["2.2k B3977 (Vishay NTCLE100E3222)"]) == 3  # only in the old run, so kept
+
+
+def test_parts_come_out_in_dropdown_order(tmp_path):
+    rows = list(reversed(THERM_ROWS))
+    path = write(tmp_path / "20261122-100000-sweep-thermistor.csv", rows)
+    assert list(pr.latest_per_part([path])) == [
+        "2.2k B3977 (Vishay NTCLE100E3222)", "10k B3977 (Vishay NTCLE100E3103)"]
+
+
+def test_per_part_figure_is_written(tmp_path):
+    pytest.importorskip("matplotlib")
+    path = write(tmp_path / "20261122-100000-sweep-thermistor.csv", THERM_ROWS)
+    out = pr.plot_parts(pr.latest_per_part([path]), tmp_path / "parts.png")
+    assert out.stat().st_size > 20000
