@@ -71,9 +71,9 @@ def post(base, path, timeout=5.0, **fields):
         raise _unreachable(base, err)
 
 
-def get_page(base, timeout=5.0):
+def get_page(base, timeout=5.0, path="/"):
     try:
-        with _opener.open(base + "/", timeout=timeout) as response:
+        with _opener.open(base + path, timeout=timeout) as response:
             return response.status, response.read().decode(errors="replace")
     except urllib.error.HTTPError as err:
         return err.code, ""
@@ -92,6 +92,25 @@ def get_state(base, timeout=5.0):
         "i2c_warning": "did not answer over I2C" in text,
         "unreachable": "Outside what the digipots can reach" in text,
     }
+
+
+def get_status(base, timeout=5.0):
+    """The sweep status line: idle, running <C> <ohm> <elapsed s> <total s>, or finished <C> <ohm>."""
+    status, body = get_page(base, timeout, "/status")
+    if status != 200:
+        raise BoardError(f"The board answered {status} for /status")
+    return body.strip()
+
+
+def parse_status(text):
+    parts = text.split()
+    state = parts[0] if parts else ""
+    if state == "running" and len(parts) == 5:
+        return {"state": state, "temp_c": float(parts[1]), "ohms": float(parts[2]),
+                "elapsed": float(parts[3]), "total": float(parts[4])}
+    if state == "finished" and len(parts) == 3:
+        return {"state": state, "temp_c": float(parts[1]), "ohms": float(parts[2])}
+    return {"state": state}
 
 
 def parse_reading(text):
@@ -263,6 +282,20 @@ WEB_CASES = [
     ("raw codes, fine too big", "POST", "/codes", {"coarse": "0", "fine": "300"}, 400),
     ("raw codes, negative", "POST", "/codes", {"coarse": "0", "fine": "-1"}, 400),
     ("raw codes, fractional", "POST", "/codes", {"coarse": "1.5", "fine": "0"}, 400),
+    ("sweep, valid", "POST", "/sweep",
+     {"profile": "2", "fromC": "20", "toC": "100", "seconds": "10", "mode": "temperature"}, 303),
+    ("sweep, duration too short", "POST", "/sweep",
+     {"profile": "2", "fromC": "20", "toC": "100", "seconds": "0", "mode": "temperature"}, 400),
+    ("sweep, no such part", "POST", "/sweep",
+     {"profile": "99", "fromC": "20", "toC": "100", "seconds": "10", "mode": "temperature"}, 400),
+    ("sweep, bad mode", "POST", "/sweep",
+     {"profile": "2", "fromC": "20", "toC": "100", "seconds": "10", "mode": "sideways"}, 400),
+    ("sweep, end temperature out of reach", "POST", "/sweep",
+     {"profile": "2", "fromC": "-30", "toC": "100", "seconds": "10", "mode": "temperature"}, 400),
+    ("sweep, duration missing", "POST", "/sweep",
+     {"profile": "2", "fromC": "20", "toC": "100", "mode": "temperature"}, 400),
+    ("sweep stop", "POST", "/sweep/stop", {}, 303),
+    ("status line", "GET", "/status", {}, 200),
     ("measurement, not a number", "POST", "/measurement", {"measured": "abc"}, 400),
     ("measurement with no target set", "POST", "/measurement", {"measured": "500"}, 400),
 ]
@@ -274,9 +307,10 @@ def web_check(base, log=print):
     results = []
     for label, method, path, fields, expected in WEB_CASES:
         if method == "GET":
-            status = get_page(base)[0]
-            body = get_page(base)[1]
-            ok = status == expected and all(f in body for f in ("/resistance", "/thermistor", "/codes"))
+            status, body = get_page(base, path=path)
+            ok = status == expected
+            if path == "/":
+                ok = ok and all(f in body for f in ("/resistance", "/thermistor", "/codes", "/sweep"))
         else:
             status = post(base, path, **fields)[0]
             ok = status == expected

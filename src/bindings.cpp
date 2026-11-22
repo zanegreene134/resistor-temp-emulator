@@ -80,6 +80,7 @@ int c_calRecord(void* cal, double nominalOhms, double measuredOhms) {
 }
 int c_calPointCount(void* cal) { return static_cast<Calibration*>(cal)->pointCount(); }
 double c_calFloorOhms(void* cal) { return static_cast<Calibration*>(cal)->floorOhms(); }
+double c_calCeilingOhms(void* cal) { return static_cast<Calibration*>(cal)->ceilingOhms(); }
 int c_calSerialize(void* cal, char* out, int size) {
     std::string text = static_cast<Calibration*>(cal)->serialize();
     std::snprintf(out, size, "%s", text.c_str());

@@ -91,6 +91,8 @@ def _lib_handle():
         _lib.c_calPointCount.argtypes = [ctypes.c_void_p]
         _lib.c_calFloorOhms.restype = ctypes.c_double
         _lib.c_calFloorOhms.argtypes = [ctypes.c_void_p]
+        _lib.c_calCeilingOhms.restype = ctypes.c_double
+        _lib.c_calCeilingOhms.argtypes = [ctypes.c_void_p]
         _lib.c_calSerialize.restype = ctypes.c_int
         _lib.c_calSerialize.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
         _lib.c_calLoad.restype = ctypes.c_int
@@ -236,6 +238,9 @@ class Calibration:
 
     def floor_ohms(self) -> float:
         return _lib_handle().c_calFloorOhms(self._h)
+
+    def ceiling_ohms(self) -> float:
+        return _lib_handle().c_calCeilingOhms(self._h)
 
     def serialize(self) -> str:
         buf = ctypes.create_string_buffer(4096)

@@ -26,11 +26,12 @@ def sketch_text():
 def test_form_field_name_matches_handler_arg_name(sketch_text, report):
     form_fields = set(re.findall(r'<(?:input|select)[^>]*\bname="(\w+)"', sketch_text))
     handler_args = set(re.findall(r'parseNumber\("(\w+)"', sketch_text))
+    handler_args.add("mode")  # a text choice, read with server.arg("mode") in handleSweep
     passed = bool(form_fields) and form_fields == handler_args
     report(
         name="web_ui_field_name_matches_handler",
         input_value=str(SKETCH_PATH.name),
-        expected="every HTML <input>/<select> name matches a parseNumber(...) in a handler, and vice versa",
+        expected="every HTML <input>/<select> name matches a parseNumber(...) in a handler (plus the sweep's mode choice), and vice versa",
         found=f"form fields={sorted(form_fields)}, handler args={sorted(handler_args)}",
         source=SOURCE,
         passed=passed,
@@ -116,9 +117,9 @@ def test_thermistor_dropdown_lists_every_profile(sketch_text, report):
 
 
 def test_every_numeric_handler_rejects_bad_input(sketch_text, report):
-    handlers = re.findall(r'void (handleSet\w+|handleRecord\w+)\(\) \{(.*?)\n\}', sketch_text, re.S)
+    handlers = re.findall(r'void (handleSet\w+|handleRecord\w+|handleSweep)\(\) \{(.*?)\n\}', sketch_text, re.S)
     missing = [name for name, body in handlers if "parseNumber(" not in body or "400" not in body]
-    passed = len(handlers) >= 4 and not missing
+    passed = len(handlers) >= 5 and not missing
     report(
         name="web_ui_handlers_validate",
         input_value=str(SKETCH_PATH.name),
@@ -177,3 +178,70 @@ def test_calibration_can_be_read_back_from_the_board(sketch_text, report):
         passed=passed,
     )
     assert passed
+
+
+def test_sweep_routes_are_registered(sketch_text, report):
+    routes = {
+        ("/sweep", "POST"): bool(re.search(r'server\.on\("/sweep",\s*HTTP_POST', sketch_text)),
+        ("/sweep/stop", "POST"): bool(re.search(r'server\.on\("/sweep/stop",\s*HTTP_POST', sketch_text)),
+        ("/status", "GET"): bool(re.search(r'server\.on\("/status",\s*HTTP_GET', sketch_text)),
+    }
+    passed = all(routes.values())
+    report(
+        name="web_ui_sweep_routes",
+        input_value=str(SKETCH_PATH.name),
+        expected="POST /sweep, POST /sweep/stop and GET /status are registered",
+        found=str(routes),
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed
+
+
+def test_sweep_form_and_stop_form_are_present(sketch_text):
+    actions = set(re.findall(r'<form action="([^"]+)"', sketch_text))
+    assert {"/sweep", "/sweep/stop"} <= actions
+    assert '<select name="mode"' in sketch_text
+    assert 'value="temperature"' in sketch_text and 'value="resistance"' in sketch_text
+    assert 'id="sweepLine"' in sketch_text
+
+
+def test_the_page_script_polls_a_route_that_exists(sketch_text, report):
+    fetched = re.findall(r"fetch\('(/[\w/]+)'", sketch_text)
+    routed = [p for p in fetched if re.search(r'server\.on\("' + re.escape(p) + r'",\s*HTTP_GET', sketch_text)]
+    passed = bool(fetched) and fetched == routed
+    report(
+        name="web_ui_script_polls_a_real_route",
+        input_value=str(SKETCH_PATH.name),
+        expected="every fetch('/path') in the page's script is a registered GET route",
+        found=f"fetched {fetched}, registered {routed}",
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed
+
+
+def test_every_circuit_changing_handler_cancels_a_running_sweep(sketch_text, report):
+    names = ["handleSetResistance", "handleSetThermistor", "handleSetCodes",
+             "handleRecordMeasurement", "handleResetCalibration"]
+    missing = []
+    for name in names:
+        body = re.search(r'void ' + name + r'\(\) \{(.*?)\n\}', sketch_text, re.S)
+        if not body or "sweep.stop()" not in body.group(1):
+            missing.append(name)
+    passed = not missing
+    report(
+        name="web_ui_manual_changes_cancel_the_sweep",
+        input_value=str(SKETCH_PATH.name),
+        expected="each of the five circuit-changing handlers calls sweep.stop()",
+        found=f"missing in: {missing}",
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed
+
+
+def test_the_loop_ticks_the_sweep_every_50_ms(sketch_text):
+    loop = re.search(r"void loop\(\) \{(.*?)\n\}", sketch_text, re.S).group(1)
+    assert "tickSweep()" in loop
+    assert re.search(r"TICK_MS\s*=\s*50\b", sketch_text)

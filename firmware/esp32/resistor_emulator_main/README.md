@@ -6,7 +6,7 @@ regular files there. Confirm in the integrated terminal with `ls -la`: symlinked
 | File | Real location |
 |---|---|
 | `temperature_controller.cpp/.h` | `../../../src/` |
-| `calibration.cpp/.h` | `../../../src/` |
+| `calibration.cpp/.h`, `sweep.cpp/.h` | `../../../src/` |
 | `thermistor_profiles.cpp/.h`, `thermistor_data.inc`, `calibration_defaults.inc` | `../../../src/` |
 | `digipot_map.cpp/.h` | `../../../src/` |
 | `digipot_driver.h` | `../../../src/` |

@@ -10,7 +10,9 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 import pytest
-from resistor_emulator import Rig, thermistor_profile_count
+from resistor_emulator import (
+    FINISHED, RUNNING, Rig, SweepHandle, thermistor_profile_count, thermistor_temp_range,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -34,6 +36,28 @@ class FakeBoard:
         self.rig = Rig()
         self.summary = "Nothing set yet."
         self.server = None
+        self.sweep = SweepHandle()
+        self.now_ms = 1000
+        self.sweep_point = None
+        self.sweep_seconds = 0.0
+
+    def advance(self, ms):
+        """Run the board's 50 ms sweep tick over a stretch of simulated time."""
+        end = self.now_ms + ms
+        while self.now_ms < end:
+            self.now_ms = min(self.now_ms + 50, end)
+            if self.sweep.state() == RUNNING:
+                self.sweep_point = self.sweep.at(self.now_ms)
+                self.rig.set_ohms(self.sweep_point.ohms)
+
+    def status(self):
+        state = self.sweep.state()
+        p = self.sweep_point
+        if state == RUNNING:
+            return f"running {p.temp_c:.1f} {p.ohms:.1f} {p.progress * self.sweep_seconds:.1f} {self.sweep_seconds:.1f}"
+        if state == FINISHED:
+            return f"finished {p.temp_c:.1f} {p.ohms:.1f}"
+        return "idle"
 
     def page(self):
         t = self.rig.last_target()
@@ -42,7 +66,7 @@ class FakeBoard:
             text += (f"<p>Target {t.ohms:.1f} ohm: coarse code {t.coarse}, fine code {t.fine} "
                      f"(model {t.nominal:.1f} ohm).</p>")
         return text + ('<form action="/resistance"></form><form action="/thermistor"></form>'
-                       '<form action="/codes"></form>')
+                       '<form action="/codes"></form><form action="/sweep"></form>')
 
     def handle(self, path, form):
         def num(name):
@@ -52,10 +76,37 @@ class FakeBoard:
                 return None
             return value if value == value and abs(value) != float("inf") else None
 
+        if path == "/sweep":
+            profile, from_c, to_c, seconds = num("profile"), num("fromC"), num("toC"), num("seconds")
+            mode = form.get("mode", [""])[0]
+            if (profile is None or not 0 <= profile < thermistor_profile_count()
+                    or profile != int(profile)):
+                return 400, "Pick a listed part"
+            if from_c is None or to_c is None:
+                return 400, "fromC and toC must be numbers"
+            if seconds is None or not 1 <= seconds <= 3600:
+                return 400, "seconds must be 1 to 3600"
+            if mode not in ("temperature", "resistance"):
+                return 400, "mode must be temperature or resistance"
+            cal = self.rig.calibration()
+            ok, lo, hi = thermistor_temp_range(int(profile), cal.floor_ohms(), cal.ceiling_ohms())
+            if not ok or not (lo <= from_c <= hi and lo <= to_c <= hi):
+                return 400, f"temperatures must be between {lo:.1f} and {hi:.1f} C for this part"
+            if not self.sweep.start(int(profile), from_c, to_c, seconds, mode,
+                                    cal.floor_ohms(), cal.ceiling_ohms(), self.now_ms):
+                return 400, "sweep refused"
+            self.sweep_seconds = seconds
+            self.sweep_point = self.sweep.at(self.now_ms)
+            self.rig.set_ohms(self.sweep_point.ohms)
+            return 303, ""
+        if path == "/sweep/stop":
+            self.sweep.stop()
+            return 303, ""
         if path == "/resistance":
             ohms = num("ohms")
             if ohms is None or ohms <= 0:
                 return 400, "ohms must be a positive number"
+            self.sweep.stop()
             self.rig.set_ohms(ohms)
             return 303, ""
         if path == "/measurement":
@@ -64,12 +115,14 @@ class FakeBoard:
                 return 400, "measured must be a number"
             if not self.rig.record_measurement(measured):
                 return 400, "Reading not used"
+            self.sweep.stop()
             return 303, ""
         if path == "/thermistor":
             profile, temp = num("profile"), num("ntcC")
             if (profile is None or temp is None or not 0 <= profile < thermistor_profile_count()
                     or profile != int(profile)):
                 return 400, "Pick a listed part and enter a temperature"
+            self.sweep.stop()
             self.rig.set_thermistor(int(profile), temp)
             return 303, ""
         if path == "/codes":
@@ -77,6 +130,7 @@ class FakeBoard:
             if (coarse is None or fine is None or coarse != int(coarse) or fine != int(fine)
                     or not 0 <= coarse <= 1023 or not 0 <= fine <= 255):
                 return 400, "coarse must be a whole number 0 to 1023 and fine 0 to 255"
+            self.sweep.stop()
             self.rig.set_codes(int(coarse), int(fine))
             return 303, ""
         return 404, "not found"
@@ -89,7 +143,7 @@ class FakeBoard:
                 pass
 
             def do_GET(self):
-                body = board.page().encode()
+                body = (board.status() if self.path == "/status" else board.page()).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -304,3 +358,99 @@ def test_full_calibration_fits_in_the_firmware_table(board):
     for r in rows:
         last[r["target"]] = r
     assert all(r["within"] for r in last.values())
+
+
+SWEEP = dict(profile=2, fromC=20, toC=100, seconds=10, mode="temperature")
+
+
+def test_a_sweep_over_http_moves_the_resistance_and_finishes(board, report):
+    assert bench.post(board.base, "/sweep", **SWEEP)[0] == 303
+    assert bench.get_status(board.base).startswith("running")
+    first = bench.parse_status(bench.get_status(board.base))
+    board.advance(5000)
+    middle = bench.parse_status(bench.get_status(board.base))
+    board.advance(6000)
+    last = bench.parse_status(bench.get_status(board.base))
+    passed = (first["ohms"] > middle["ohms"] > last["ohms"] and last["state"] == "finished"
+              and middle["temp_c"] == pytest.approx(60.0, abs=0.1))
+    report(
+        name="bench_sweep_over_http",
+        input_value="10k part, 20 to 100 C over 10 s, status at 0, 5 and 11 s",
+        expected="resistance falls, 60 C at the halfway point, finished at the end",
+        found=f"{first['ohms']:.0f} -> {middle['ohms']:.0f} -> {last['ohms']:.0f} ohm, {last['state']}",
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed
+
+
+def test_a_new_sweep_replaces_the_running_one(board):
+    bench.post(board.base, "/sweep", **SWEEP)
+    board.advance(3000)
+    bench.post(board.base, "/sweep", **dict(SWEEP, profile=4, fromC=30, toC=60, seconds=4))
+    status = bench.parse_status(bench.get_status(board.base))
+    assert status["state"] == "running" and status["temp_c"] == pytest.approx(30.0, abs=0.1)
+    assert status["total"] == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize("path,fields", [
+    ("/resistance", dict(ohms=5000)),
+    ("/thermistor", dict(profile=2, ntcC=25)),
+    ("/codes", dict(coarse=0, fine=0)),
+])
+def test_a_manual_change_cancels_the_sweep(board, path, fields):
+    bench.post(board.base, "/sweep", **SWEEP)
+    board.advance(2000)
+    assert bench.post(board.base, path, **fields)[0] == 303
+    assert bench.get_status(board.base) == "idle"
+
+
+def test_a_good_measurement_cancels_the_sweep_and_a_refused_one_does_not(board):
+    bench.post(board.base, "/resistance", ohms=1000)
+    bench.post(board.base, "/sweep", **SWEEP)
+    board.advance(2000)
+    assert bench.post(board.base, "/measurement", measured="abc")[0] == 400
+    assert bench.get_status(board.base).startswith("running")
+
+
+def test_stop_ends_the_sweep_and_holds(board):
+    bench.post(board.base, "/sweep", **SWEEP)
+    board.advance(4000)
+    assert bench.post(board.base, "/sweep/stop")[0] == 303
+    held = board.meter()
+    board.advance(4000)
+    assert bench.get_status(board.base) == "idle" and board.meter() == held
+
+
+@pytest.mark.parametrize("fields", [
+    dict(SWEEP, seconds=0),
+    dict(SWEEP, seconds=3601),
+    dict(SWEEP, profile=99),
+    dict(SWEEP, profile=1.5),
+    dict(SWEEP, mode="sideways"),
+    dict(SWEEP, fromC=-30),                  # the 10k is over the ceiling there
+    dict(SWEEP, toC=500),
+    dict(SWEEP, fromC="abc"),
+    dict(profile=2, fromC=20, toC=100, mode="temperature"),   # no seconds
+])
+def test_bad_sweeps_are_refused_with_a_reason_and_start_nothing(board, fields):
+    status, body = bench.post(board.base, "/sweep", **fields)
+    assert status == 400 and body
+    assert bench.get_status(board.base) == "idle"
+
+
+@pytest.mark.parametrize("profile", range(5))
+def test_every_part_can_be_swept_across_its_reachable_span(board, profile):
+    lo, hi = thermistor_temp_range(profile, board.rig.calibration().floor_ohms(),
+                                   board.rig.calibration().ceiling_ohms())[1:]
+    fields = dict(profile=profile, fromC=lo + 1, toC=hi - 1, seconds=6, mode="resistance")
+    assert bench.post(board.base, "/sweep", **fields)[0] == 303
+    board.advance(7000)
+    assert bench.parse_status(bench.get_status(board.base))["state"] == "finished"
+
+
+def test_status_text_parses_for_each_state():
+    assert bench.parse_status("idle") == {"state": "idle"}
+    running = bench.parse_status("running 63.2 1340.5 6.1 10.0")
+    assert running == {"state": "running", "temp_c": 63.2, "ohms": 1340.5, "elapsed": 6.1, "total": 10.0}
+    assert bench.parse_status("finished 100.0 678.0")["state"] == "finished"
