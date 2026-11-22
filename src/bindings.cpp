@@ -4,6 +4,7 @@
 #include "digipot_map.h"
 #include "mock_digipot_driver.h"
 #include "thermistor_profiles.h"
+#include "sweep.h"
 #include "temperature_controller.h"
 
 extern "C" {
@@ -146,6 +147,30 @@ int c_rigSetCodes(void* rig, int coarse, int fine, RigResult* out) {
     if (!static_cast<Rig*>(rig)->controller.setCodes(coarse, fine, &t)) return 0;
     fillResult(t, out);
     return 1;
+}
+
+struct SweepResult {
+    double tempC;
+    double ohms;
+    double progress;
+    int state;
+};
+
+void* c_sweepNew() { return new Sweep(); }
+void c_sweepFree(void* sweep) { delete static_cast<Sweep*>(sweep); }
+// mode: 0 temperature, 1 resistance; anything else is refused.
+int c_sweepStart(void* sweep, int profile, double fromC, double toC, double seconds, int mode,
+                 double minOhms, double maxOhms, uint32_t nowMs) {
+    if (mode != 0 && mode != 1) return 0;
+    return static_cast<Sweep*>(sweep)->start(profile, fromC, toC, seconds,
+                                            mode == 0 ? SweepMode::Temperature : SweepMode::Resistance,
+                                            minOhms, maxOhms, nowMs) ? 1 : 0;
+}
+void c_sweepStop(void* sweep) { static_cast<Sweep*>(sweep)->stop(); }
+int c_sweepState(void* sweep) { return static_cast<int>(static_cast<Sweep*>(sweep)->state()); }
+void c_sweepAt(void* sweep, uint32_t nowMs, SweepResult* out) {
+    SweepPoint p = static_cast<Sweep*>(sweep)->at(nowMs);
+    *out = {p.tempC, p.ohms, p.progress, static_cast<int>(p.state)};
 }
 
 }  // extern "C"
