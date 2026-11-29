@@ -245,3 +245,33 @@ def test_the_loop_ticks_the_sweep_every_50_ms(sketch_text):
     loop = re.search(r"void loop\(\) \{(.*?)\n\}", sketch_text, re.S).group(1)
     assert "tickSweep()" in loop
     assert re.search(r"TICK_MS\s*=\s*50\b", sketch_text)
+
+
+def test_the_board_announces_a_valid_local_name(sketch_text, report):
+    name = re.search(r'const char\* MDNS_HOSTNAME = "([^"]*)";', sketch_text)
+    valid = bool(name) and re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", name.group(1)) is not None
+    setup = re.search(r"void setup\(\) \{(.*?)\n\}", sketch_text, re.S).group(1)
+    wired = ("#include <ESPmDNS.h>" in sketch_text
+             and "MDNS.begin(MDNS_HOSTNAME)" in setup
+             and 'MDNS.addService("http", "tcp", 80)' in setup
+             and setup.index("WiFi.softAP") < setup.index("MDNS.begin"))
+    passed = valid and wired
+    report(
+        name="web_ui_local_name",
+        input_value=str(SKETCH_PATH.name),
+        expected="a legal hostname, ESPmDNS included, and setup() starts it after the access point with an http service on port 80",
+        found=f"hostname {name.group(1) if name else None}, valid={valid}, wired={wired}",
+        source=SOURCE,
+        passed=passed,
+    )
+    assert passed
+
+
+def test_a_failed_name_start_is_logged_and_does_not_stop_the_board(sketch_text):
+    setup = re.search(r"void setup\(\) \{(.*?)\n\}", sketch_text, re.S).group(1)
+    assert re.search(r"if \(!MDNS\.begin\(MDNS_HOSTNAME\)\)", setup)
+    assert "server.begin()" in setup and "return" not in setup.split("MDNS.begin")[1].split("server.begin()")[0]
+
+
+def test_the_ip_address_still_works_and_is_printed(sketch_text):
+    assert "WiFi.softAPIP()" in sketch_text

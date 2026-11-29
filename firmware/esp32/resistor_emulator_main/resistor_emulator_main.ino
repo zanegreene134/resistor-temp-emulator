@@ -19,6 +19,7 @@
 // if the scanner sketch shows the digipots are wired elsewhere.
 #include <Wire.h>
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <WebServer.h>
 #include <Preferences.h>
 #include <math.h>
@@ -41,6 +42,10 @@ const int COARSE_CHANNEL = 0;      // AD5272 is single-channel; ignored by the d
 // hotspot. WPA2 requires at least 8 characters.
 const char* AP_SSID = "ResistorEmulator";
 const char* AP_PASSWORD = "capstone2026";
+
+// Also reachable as http://tempemulator.local on phones and laptops that resolve .local names
+// (iPhone, Mac, recent Windows; some Android versions do not). 192.168.4.1 always works.
+const char* MDNS_HOSTNAME = "tempemulator";
 
 Ad5272DigipotDriver coarseDriver(I2C_ADDRESS_COARSE);
 Ad5252DigipotDriver fineDriver(I2C_ADDRESS_FINE);
@@ -391,6 +396,13 @@ void setup() {
     WiFi.softAP(AP_SSID, AP_PASSWORD);
     Serial.printf("Access point \"%s\" up. Connect, then visit http://%s/\n",
                   AP_SSID, WiFi.softAPIP().toString().c_str());
+
+    if (!MDNS.begin(MDNS_HOSTNAME)) {
+        Serial.println("Could not start the .local name. Use the IP address instead.");
+    } else {
+        MDNS.addService("http", "tcp", 80);
+        Serial.printf("Also at http://%s.local/\n", MDNS_HOSTNAME);
+    }
 
     server.on("/", HTTP_GET, handleRoot);
     server.on("/calibration", HTTP_GET, handleGetCalibration);
