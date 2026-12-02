@@ -93,6 +93,12 @@ void redirectHome() {
     server.send(303);
 }
 
+// The board and every route speak Celsius. Anything the page shows also gets Fahrenheit,
+// e.g. "25.0 C (77.0 F)". The unit switch on the page only changes what you type.
+String bothUnits(double c) {
+    return String(c, 1) + " C (" + String(c * 9.0 / 5.0 + 32.0, 1) + " F)";
+}
+
 String describe(const Target& t) {
     String text = "Target " + String(t.ohms, 1) + " ohm: coarse code " + String(t.coarseCode) +
                   ", fine code " + String(t.fineCode) + " (model " + String(t.nominalOhms, 1) +
@@ -115,7 +121,7 @@ String thermistorOptions() {
         options += ">" + String(thermistorProfileName(i));
         double lowC, highC;
         if (thermistorTempRange(i, floorOhms(), ceilingOhms(), &lowC, &highC)) {
-            options += ", reaches " + String(lowC, 1) + " to " + String(highC, 1) + " &deg;C";
+            options += ", reaches " + bothUnits(lowC) + " to " + bothUnits(highC);
         }
         options += "</option>";
     }
@@ -127,6 +133,8 @@ void handleRoot() {
 <html><head><title>Resistor Temp Emulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
 <h1>Resistor Temp Emulator</h1>
+<p><label for="unit">Temperature units:</label>
+  <select id="unit"><option value="C">&deg;C</option><option value="F">&deg;F</option></select></p>
 )HTML";
     page += "<p><b>" + lastSummary + "</b></p>";
     if (controller.hasTarget()) page += "<p>" + describe(controller.lastTarget()) + "</p>";
@@ -156,7 +164,7 @@ target. The correction applies to every mode below.</p>
   <select name="profile" id="profile">)HTML";
     page += thermistorOptions();
     page += R"HTML(</select>
-  <label for="ntcC">Temperature (&deg;C):</label>
+  <label for="ntcC">Temperature (<span class="unit">&deg;C</span>):</label>
   <input type="number" step="any" id="ntcC" name="ntcC" required>
   <button type="submit">Set</button>
 </form>
@@ -168,9 +176,9 @@ temperature rate is what a real bath does; constant resistance rate gives a stea
   <select name="profile" id="sweepProfile">)HTML";
     page += thermistorOptions();
     page += R"HTML(</select>
-  <label for="fromC">From (&deg;C):</label>
+  <label for="fromC">From (<span class="unit">&deg;C</span>):</label>
   <input type="number" step="any" id="fromC" name="fromC" required>
-  <label for="toC">To (&deg;C):</label>
+  <label for="toC">To (<span class="unit">&deg;C</span>):</label>
   <input type="number" step="any" id="toC" name="toC" required>
   <label for="seconds">Over (s):</label>
   <input type="number" step="any" min="1" max="3600" id="seconds" name="seconds" required>
@@ -185,11 +193,39 @@ temperature rate is what a real bath does; constant resistance rate gives a stea
 </form>
 <p id="sweepLine">Sweep: idle</p>
 <script>
+function cToF(c) { return c * 9 / 5 + 32; }
+function fToC(f) { return (f - 32) * 5 / 9; }
+var unit = localStorage.getItem('unit') === 'F' ? 'F' : 'C';
+function applyUnit() {
+  document.getElementById('unit').value = unit;
+  document.querySelectorAll('.unit').forEach(function (s) { s.textContent = '\u00b0' + unit; });
+}
+document.getElementById('unit').addEventListener('change', function () {
+  var next = this.value;
+  ['ntcC', 'fromC', 'toC'].forEach(function (id) {
+    var box = document.getElementById(id), v = parseFloat(box.value);
+    if (!isNaN(v) && next !== unit) box.value = (next === 'F' ? cToF(v) : fToC(v)).toFixed(1);
+  });
+  unit = next;
+  localStorage.setItem('unit', unit);
+  applyUnit();
+});
+applyUnit();
+// The routes take Celsius, so a Fahrenheit entry is converted just before it is sent.
+document.querySelectorAll('form').forEach(function (form) {
+  form.addEventListener('submit', function () {
+    if (unit !== 'F') return;
+    ['ntcC', 'fromC', 'toC'].forEach(function (id) {
+      var box = form.querySelector('#' + id);
+      if (box) box.value = fToC(parseFloat(box.value)).toFixed(3);
+    });
+  });
+});
 function showStatus() {
   fetch('/status').then(function (r) { return r.text(); }).then(function (t) {
     var p = t.split(' '), line = 'Sweep: idle';
-    if (p[0] === 'running') line = 'Sweep: ' + p[1] + ' C, ' + p[2] + ' ohm (' + p[3] + ' of ' + p[4] + ' s)';
-    if (p[0] === 'finished') line = 'Sweep done: ' + p[1] + ' C, ' + p[2] + ' ohm';
+    if (p[0] === 'running') line = 'Sweep: ' + p[1] + ' C (' + cToF(parseFloat(p[1])).toFixed(1) + ' F), ' + p[2] + ' ohm (' + p[3] + ' of ' + p[4] + ' s)';
+    if (p[0] === 'finished') line = 'Sweep done: ' + p[1] + ' C (' + cToF(parseFloat(p[1])).toFixed(1) + ' F), ' + p[2] + ' ohm';
     document.getElementById('sweepLine').textContent = line;
   }).catch(function () {});
 }
@@ -261,8 +297,8 @@ void handleSweep() {
         return;
     }
     if (fromC < lowC || fromC > highC || toC < lowC || toC > highC) {
-        server.send(400, "text/plain", "Temperatures must be between " + String(lowC, 1) + " and " +
-                    String(highC, 1) + " C for this part");
+        server.send(400, "text/plain", "Temperatures must be between " + bothUnits(lowC) + " and " +
+                    bothUnits(highC) + " for this part");
         return;
     }
     uint32_t now = millis();
@@ -277,8 +313,8 @@ void handleSweep() {
     lastTickMs = now;
     sweepPoint = sweep.at(now);
     controller.setTargetOhms(sweepPoint.ohms);
-    lastSummary = "Sweeping " + String(thermistorProfileName(part)) + " from " + String(fromC, 1) +
-                  " to " + String(toC, 1) + " C over " + String(seconds, 1) + " s.";
+    lastSummary = "Sweeping " + String(thermistorProfileName(part)) + " from " + bothUnits(fromC) +
+                  " to " + bothUnits(toC) + " over " + String(seconds, 1) + " s.";
     Serial.printf("Sweep part %d, %.1f to %.1f C, %.1f s, %s.\n", part, fromC, toC, seconds, mode.c_str());
     redirectHome();
 }
@@ -363,8 +399,8 @@ void handleSetThermistor() {
     sweep.stop();
     lastProfile = static_cast<int>(profile);
     Target t = controller.setTargetThermistorTempC(lastProfile, tempC);
-    lastSummary = String(thermistorProfileName(lastProfile)) + " at " + String(tempC, 1) +
-                  " C should read " + String(t.ohms, 1) + " ohm.";
+    lastSummary = String(thermistorProfileName(lastProfile)) + " at " + bothUnits(tempC) +
+                  " should read " + String(t.ohms, 1) + " ohm.";
     Serial.printf("Thermistor %d at %.2f C: %.2f ohm.\n", lastProfile, tempC, t.ohms);
     redirectHome();
 }

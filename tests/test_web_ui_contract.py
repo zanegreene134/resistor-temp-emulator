@@ -275,3 +275,63 @@ def test_a_failed_name_start_is_logged_and_does_not_stop_the_board(sketch_text):
 
 def test_the_ip_address_still_works_and_is_printed(sketch_text):
     assert "WiFi.softAPIP()" in sketch_text
+
+
+# --- Fahrenheit switch: the board and every route stay in Celsius; the page converts. ---
+
+def _page_js(sketch_text):
+    """The conversion functions the page runs, pulled out of the sketch so node can run them."""
+    funcs = re.findall(r"function (?:cToF|fToC)\([^)]*\) \{[^}]*\}", sketch_text)
+    assert len(funcs) == 2, "page must define cToF and fToC"
+    return "\n".join(funcs)
+
+
+def _node(js):
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not installed")
+    return subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_page_converts_fahrenheit_to_celsius_and_back(sketch_text, report):
+    js = _page_js(sketch_text) + """
+    var pts = [[32, 0], [212, 100], [-40, -40], [77, 25]];
+    var bad = pts.filter(function (p) { return Math.abs(fToC(p[0]) - p[1]) > 1e-9 || Math.abs(cToF(p[1]) - p[0]) > 1e-9; });
+    console.log(bad.length);
+    """
+    bad = _node(js)
+    passed = bad == "0"
+    report(
+        name="web_ui_fahrenheit_conversion",
+        input_value="32F, 212F, -40F, 77F",
+        expected="0 C, 100 C, -40 C, 25 C, and back",
+        found=f"{bad} wrong",
+        source="The page's own JavaScript, run with node",
+        passed=passed,
+    )
+    assert passed
+
+
+def test_unit_switch_changes_labels_and_converts_before_submit(sketch_text):
+    assert re.search(r'<select id="unit"(?![^>]*\bname=)', sketch_text), "switch must not be a form field"
+    for field in ("ntcC", "fromC", "toC"):
+        assert re.search(rf'<label for="{field}">[^<]*<span class="unit">', sketch_text)
+    # on submit, in Fahrenheit mode, each temperature box is converted to Celsius for the routes
+    assert "addEventListener('submit'" in sketch_text
+    assert re.search(r"\['ntcC', 'fromC', 'toC'\]", sketch_text)
+    assert "fToC(" in sketch_text.split("addEventListener('submit'")[1]
+
+
+def test_unit_choice_survives_the_page_reload_after_set(sketch_text):
+    assert "localStorage.getItem('unit')" in sketch_text
+    assert "localStorage.setItem('unit'" in sketch_text
+
+
+def test_summaries_show_both_units(sketch_text):
+    assert re.search(r"String bothUnits\(double c\)", sketch_text)
+    for handler in ("handleSetThermistor", "handleSweep"):
+        body = re.search(rf"void {handler}\(\) \{{(.*?)\n\}}", sketch_text, re.S).group(1)
+        assert "bothUnits(" in body, handler
+    assert "bothUnits(" in re.search(r"String thermistorOptions\(\) \{(.*?)\n\}", sketch_text, re.S).group(1)

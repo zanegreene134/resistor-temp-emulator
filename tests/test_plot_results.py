@@ -119,3 +119,17 @@ def test_per_part_figure_is_written(tmp_path):
     path = write(tmp_path / "20261122-100000-sweep-thermistor.csv", THERM_ROWS)
     out = pr.plot_parts(pr.latest_per_part([path]), tmp_path / "parts.png")
     assert out.stat().st_size > 20000
+
+
+def test_the_background_is_pure_white_so_the_figure_has_no_visible_edge_on_a_white_page(tmp_path):
+    pytest.importorskip("matplotlib")
+    from PIL import Image
+    path = write(tmp_path / "20261122-100000-sweep-thermistor.csv", THERM_ROWS)
+    out = pr.plot_parts(pr.latest_per_part([path]), tmp_path / "parts.png")
+    image = Image.open(out).convert("RGB")
+    w, h = image.size
+    corners = [image.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 2))]
+    assert corners == [(255, 255, 255)] * 5
+    # and inside the plot area, away from the lines: the axes background too
+    inside = image.getpixel((int(w * 0.5), int(h * 0.5)))
+    assert inside[0] >= 250 and inside[1] >= 250 and inside[2] >= 250
