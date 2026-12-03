@@ -1,24 +1,17 @@
-// Confirms two things before anything else gets wired up: which ESP32-S3
-// GPIO pins are actually SDA/SCL on this board, and what 7-bit address the
-// AD5252 answers to (set by how its AD0/AD1 pins got tied to GND/VDD).
-// Per the AD5252 datasheet, that address is 0b0101100-0b0101111 (0x2C-0x2F)
-// depending on AD0/AD1 state -- expect one of those four to show up.
-//
-// Defaults below assume the digipots are wired through the Feather
-// ESP32-S3's STEMMA QT connector (SDA=GPIO3, SCL=GPIO4) rather than loose
-// GPIO. If Cole actually soldered to different pins, override these.
+// Lists every I2C address that answers, to check the SDA/SCL pins and the
+// digipot addresses (the AD5252 is one of 0x2C to 0x2F, set by its AD0 and
+// AD1 pins). Pins default to the Feather's STEMMA QT connector.
 #include <Wire.h>
 
-const int SDA_PIN = 3;   // Feather ESP32-S3 STEMMA QT default; override if wired elsewhere
-const int SCL_PIN = 4;   // Feather ESP32-S3 STEMMA QT default; override if wired elsewhere
+const int SDA_PIN = 3;
+const int SCL_PIN = 4;
 
 void setup() {
     Serial.begin(115200);
     while (!Serial) {}
 
 #ifdef PIN_I2C_POWER
-    // The STEMMA QT connector's power rail is gated by this pin. Skipping
-    // it is the most likely reason nothing shows up in the scan below.
+    // The STEMMA QT connector is powered through this pin.
     pinMode(PIN_I2C_POWER, OUTPUT);
     digitalWrite(PIN_I2C_POWER, HIGH);
     delay(10);
@@ -38,9 +31,7 @@ void setup() {
     }
 
     if (found == 0) {
-        Serial.println("Nothing responded. Wrong SDA/SCL pins is the most "
-                        "likely cause -- try other candidates before "
-                        "suspecting the chip.");
+        Serial.println("Nothing responded. Check the SDA and SCL pins.");
     } else {
         Serial.printf("%d device(s) found.\n", found);
     }

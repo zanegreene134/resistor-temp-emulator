@@ -128,8 +128,6 @@ def parse_reading(text):
     return value if math.isfinite(value) and value > 0 else None
 
 
-# ---- thermistor expectations (independent of the firmware) ----
-
 def expected_resistance(entry, temp_c, materials):
     """Resistance the part should have at temp_c: the datasheet equation, or a
     Beta fit between table points (same method as the firmware)."""
@@ -161,8 +159,6 @@ def default_temps(entry, materials, floor=98.0, ceiling=101077.0):
     return sorted(picks)
 
 
-# ---- meter ----
-
 def manual_meter(log=print):
     def read(ctx):
         extra = f", coarse {ctx['coarse']} fine {ctx['fine']}" if ctx.get("coarse") is not None else ""
@@ -187,8 +183,6 @@ def command_meter(command):
         return value
     return read
 
-
-# ---- runs ----
 
 def _tolerance(target):
     return max(2.0, 0.001 * target)

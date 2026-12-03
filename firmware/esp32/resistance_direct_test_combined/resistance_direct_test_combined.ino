@@ -1,48 +1,33 @@
-// Bench test for BOTH digipots together, measured end-to-end across both
-// boards (per the real project design: the AD5252 fine-tunes the AD5272's
-// coarse steps to hit a precise combined resistance).
-//
-// Type a target resistance in ohms over Serial. The AD5272 (coarse,
-// ~98 ohm/step) gets set to the largest step that doesn't overshoot the
-// target; the AD5252 (fine, ~3.9 ohm/step) then covers the leftover gap,
-// which is always smaller than one AD5272 step -- so it always fits
-// within the AD5252's own 1000 ohm range.
-//
-// Assumes no external resistor in the path: measuring straight across
-// the AD5252's A1 terminal to the AD5272's W terminal (the two outer
-// ends of the series chain), nothing else in between.
+// Bench test for both digipots in series. Type a target resistance in ohms
+// over Serial. The AD5272 (about 98 ohm per step) takes the largest step that
+// does not overshoot and the AD5252 (about 3.9 ohm per step) covers the rest.
+// Measure from the AD5252 A1 terminal to the AD5272 W terminal.
 #include <Wire.h>
 
 #include "digipot_driver_esp32.h"
 #include "digipot_driver_ad5272_esp32.h"
 #include "digipot_map.h"
 
-const int SDA_PIN = 3;             // Feather ESP32-S3 STEMMA QT default
-const int SCL_PIN = 4;             // Feather ESP32-S3 STEMMA QT default
-const uint8_t I2C_ADDRESS_5252 = 0x2D; // confirmed via scanner, 2026-10-03
-const uint8_t I2C_ADDRESS_5272 = 0x2F; // confirmed via scanner, 2026-10-03
-const int CHANNEL_5252 = 0;        // RDAC1
+const int SDA_PIN = 3;
+const int SCL_PIN = 4;
+const uint8_t I2C_ADDRESS_5252 = 0x2D;
+const uint8_t I2C_ADDRESS_5272 = 0x2F;
+const int CHANNEL_5252 = 0;  // RDAC1
 
-// AD5252 (fine): datasheet typical wiper resistance is 75 ohm, but this
-// specific chip measured consistently ~5 ohm under that -- see
-// resistance_direct_test.ino for how that was found.
+// AD5252 (fine). The datasheet wiper resistance is 75 ohm; this chip measured about 70.
 const double kWiperOhms5252 = 70.0;
 const double kFullScaleOhms5252 = 1000.0;
 const int kSteps5252 = 256;
 const double kStepOhms5252 = kFullScaleOhms5252 / (kSteps5252 - 1);
 
-// AD5272 (coarse): datasheet typical, not yet individually calibrated
-// against this specific chip.
+// AD5272 (coarse), datasheet typical.
 const double kWiperOhms5272 = 35.0;
 const double kFullScaleOhms5272 = 100000.0;
 const int kSteps5272 = 1024;
 const double kStepOhms5272 = kFullScaleOhms5272 / (kSteps5272 - 1);
 
-// Extra series resistance specific to this combined circuit -- the
-// AD5252-W1-to-AD5272-A jumper wire plus its two breadboard contact
-// points, neither of which exists in the single-chip test sketches.
-// Rough estimate from consistently reading 20-40 ohm under target on
-// real hardware, 2026-10-03; refine with more data if it drifts.
+// The jumper between the chips and its breadboard contacts, estimated from
+// readings that came in 20 to 40 ohm under target.
 const double kJunctionResistanceOhms = 30.0;
 
 Ad5252DigipotDriver driver5252(I2C_ADDRESS_5252);
@@ -84,9 +69,7 @@ void loop() {
     double coarseOhms = code5272 * kStepOhms5272;
 
     double fineRemaining = remaining - coarseOhms;
-    // fineRemaining already excludes both wiper resistances (handled via
-    // floorOhms above), so base=0 and wiperResistance=0 here -- passing
-    // kWiperOhms5252 again would double-subtract it.
+    // The wipers are already in floorOhms, so base and wiper resistance are 0 here.
     int code5252 = seriesRheostatWiperCode(fineRemaining, 0.0, 0.0,
                                             kFullScaleOhms5252, kSteps5252);
     double fineOhms = seriesRheostatResistance(code5252, 0.0, 0.0,

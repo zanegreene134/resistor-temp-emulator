@@ -2,15 +2,12 @@
 
 #include <string>
 
-// Corrects for what the real digipot network does versus what the code
-// models. The controller asks for a resistance and the meter reads something
-// else; this maps "what I want the meter to read" to "what to ask for" so the
-// two agree. Learned from meter readings, one at a time, and it starts from
-// the 2026-10-31 breadboard bench data.
+// Maps "what I want the meter to read" to "what to ask the digipot model
+// for", so the meter and the target agree. Learned one meter reading at a time.
 //
-// Two regimes, because the AD5272 reads about 47 ohm low whenever its code is
-// 1 or more and code 0 is fine: the fine chip alone (a straight line, one
-// offset), and fine plus coarse (a table of measured -> requested points).
+// There are two regimes because the AD5272 reads about 47 ohm low at any code
+// of 1 or more: the fine chip alone (one offset), and fine plus coarse (a
+// table of measured and requested points).
 class Calibration {
 public:
     Calibration() { reset(); }
@@ -20,10 +17,9 @@ public:
     // Resistance to request from the digipot model so the meter reads desiredOhms.
     double requestFor(double desiredOhms) const;
 
-    // One meter reading. nominalOhms is what the digipot model says the codes
-    // that were sent are worth; measuredOhms is what the meter showed. False
-    // (and nothing changes) for a nonsense value, a table that is full, or a
-    // reading that would put the table out of order.
+    // One meter reading. nominalOhms is what the model says the codes sent
+    // are worth, measuredOhms is what the meter showed. False (nothing
+    // changes) for a bad value, a full table, or an out-of-order reading.
     bool record(double nominalOhms, double measuredOhms);
 
     // Meter reading with both codes at 0.
@@ -37,9 +33,9 @@ public:
     bool load(const std::string& text);
 
     static constexpr int kMaxPoints = 48;
-    // What the digipot model assumes with both codes at 0.
+    // Resistance the model assumes with both codes at 0.
     static constexpr double kModelFloorOhms = 135.0;
-    // Top of the fine-only regime in model ohms (floor + the fine chip's 1 kOhm).
+    // Top of the fine-only regime, in model ohms.
     static constexpr double kFineOnlyTopNominalOhms = kModelFloorOhms + 1000.0;
 
 private:
@@ -51,7 +47,7 @@ private:
     double fineOnlyRequest(double desiredOhms) const;
     static bool inOrder(const Point* points, int count);
 
-    double offsetOhms_;  // model floor minus meter floor; fine-only line
+    double offsetOhms_;  // model floor minus meter floor
     Point points_[kMaxPoints];
     int count_;
 };

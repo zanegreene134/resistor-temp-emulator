@@ -21,8 +21,8 @@ _SOURCES = [
 @pytest.fixture(scope="session", autouse=True)
 def _build_shared_library():
     BUILD_DIR.mkdir(exist_ok=True)
-    # Build from a copy of src/ with a fixed calibration_defaults.inc, so the tests do
-    # not change when a new calibration is baked into the real defaults.
+    # Build from a copy of src/ with a fixed calibration_defaults.inc, so baking
+    # a new calibration does not change the tests.
     staged = BUILD_DIR / "src_under_test"
     if staged.exists():
         shutil.rmtree(staged)

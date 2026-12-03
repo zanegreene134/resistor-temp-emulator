@@ -1,24 +1,18 @@
-// Bench test for the AD5272 (100kOhm digipot) + its driver, alone.
-// Type a target resistance in ohms over Serial; sends the matching
-// wiper code to the AD5272 and prints what resistance that code should
-// produce across A-W, so what you type should match what the meter
-// shows directly.
-//
-// Assumes no external resistor in the A-W path (matches the current
-// bench setup: probes go straight on the chip).
+// Bench test for the AD5272 alone. Type a resistance in ohms over Serial and
+// the sketch sends the matching wiper code and prints what the meter should
+// read across A and W. No external resistor is in the path.
 #include <Wire.h>
 
 #include "digipot_driver_ad5272_esp32.h"
 #include "digipot_map.h"
 
-const int SDA_PIN = 3;            // Feather ESP32-S3 STEMMA QT default
-const int SCL_PIN = 4;            // Feather ESP32-S3 STEMMA QT default
-const uint8_t I2C_ADDRESS = 0x2F; // confirmed via scanner on the real board, 2026-10-03
-const int CHANNEL = 0;            // AD5272 is single-channel
+const int SDA_PIN = 3;
+const int SCL_PIN = 4;
+const uint8_t I2C_ADDRESS = 0x2F;
+const int CHANNEL = 0;
 
-const double kBaseOhms = 0.0;     // no external resistor in this bench setup
-// Datasheet typical for the AD5272; not yet cross-checked against this
-// specific chip's real measured behavior like the AD5252's was.
+const double kBaseOhms = 0.0;
+// Datasheet typical.
 const double kWiperResistanceOhms = 35.0;
 const double kPotFullScaleOhms = 100000.0;
 const int kPotSteps = 1024;

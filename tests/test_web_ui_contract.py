@@ -277,7 +277,7 @@ def test_the_ip_address_still_works_and_is_printed(sketch_text):
     assert "WiFi.softAPIP()" in sketch_text
 
 
-# --- Fahrenheit switch: the board and every route stay in Celsius; the page converts. ---
+# The page converts Fahrenheit to Celsius before sending, so the routes stay in Celsius.
 
 def _page_js(sketch_text):
     """The conversion functions the page runs, pulled out of the sketch so node can run them."""

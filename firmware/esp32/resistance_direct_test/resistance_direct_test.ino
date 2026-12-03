@@ -1,27 +1,18 @@
-// Bench test for the digipot + driver alone, skipping the Pt100 curve.
-// Type a target resistance in ohms over Serial; this sends the matching
-// wiper code straight to the AD5252 and prints the resistance that code
-// should produce across A1-W1, so what you type should match what the
-// meter shows directly -- no mental math.
-//
-// Assumes no external resistor in the A1-W1 path (matches the current
-// bench setup: probes go straight on the chip, nothing else in between).
-// If a fixed series resistor gets added to the real circuit later, that
-// value needs to be passed as baseOhms below instead of 0.
+// Bench test for the AD5252 alone. Type a resistance in ohms over Serial and
+// the sketch sends the matching wiper code and prints what the meter should
+// read across A1 and W1. No external resistor is in the path.
 #include <Wire.h>
 
 #include "digipot_driver_esp32.h"
 #include "digipot_map.h"
 
-const int SDA_PIN = 3;         // Feather ESP32-S3 STEMMA QT default
-const int SCL_PIN = 4;         // Feather ESP32-S3 STEMMA QT default
-const uint8_t I2C_ADDRESS = 0x2D; // confirmed via scanner on the real board, 2026-10-03
-const int CHANNEL = 0;         // RDAC1 -- the channel wired to the output terminals
+const int SDA_PIN = 3;
+const int SCL_PIN = 4;
+const uint8_t I2C_ADDRESS = 0x2D;
+const int CHANNEL = 0;  // RDAC1
 
-const double kBaseOhms = 0.0;  // no external resistor in this bench setup
-// Datasheet typical is 75 ohm; this chip consistently reads 5 ohm under
-// that prediction (confirmed steady, not random, 2026-10-03), so the
-// real wiper resistance for this specific unit is ~70 ohm.
+const double kBaseOhms = 0.0;
+// The datasheet says 75 ohm. This chip reads about 5 ohm lower, steadily.
 const double kWiperResistanceOhms = 70.0;
 const double kPotFullScaleOhms = 1000.0;
 const int kPotSteps = 256;

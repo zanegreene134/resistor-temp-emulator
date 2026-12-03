@@ -1,9 +1,9 @@
 #pragma once
 
-// NTC thermistors the emulator can imitate. The list is data/thermistors.json,
-// turned into src/thermistor_data.inc by tools/gen_thermistors.py. Between points the
-// curve is a Beta fit through the two neighbours, so it is exact at every point.
-// Outside a part's listed span the end segments are extended (not datasheet values).
+// The NTC thermistors the emulator can imitate. The list is
+// data/thermistors.json, turned into thermistor_data.inc by
+// tools/gen_thermistors.py. Between points the curve is a Beta fit through the
+// two neighbours. Outside a part's listed span the end segments are extended.
 int thermistorProfileCount();
 
 // Display name, e.g. "10k B3977 (Vishay NTCLE100E3103)". "" for a bad index.

@@ -1,22 +1,11 @@
-// Wires the already-tested TemperatureController to the real digipots over
-// I2C. Hosts its own Wi-Fi access point and a one-page web UI, so a laptop
-// or phone can set a resistance or a thermistor temperature without ever being plugged into
-// the board -- connect to the AP below like any other Wi-Fi network, then
-// open http://192.168.4.1/ in a browser. Serial is kept only as a status
-// log, not as the control path.
+// Drives the two digipots over I2C and serves a one-page web UI from the
+// board's own Wi-Fi access point. Join the network and open
+// http://192.168.4.1/ to set a resistance, a thermistor temperature or a
+// sweep. Serial is only a status log.
 //
-// Build note: Arduino IDE only compiles source files that live inside the
-// sketch's own folder, so temperature_controller.cpp / calibration.cpp /
-// thermistor_profiles.cpp / thermistor_data.inc / calibration_defaults.inc / sweep.cpp / digipot_map.cpp /
-// digipot_driver.h (all in
-// ../../../src/) and
-// digipot_driver_esp32.cpp/.h, digipot_driver_ad5272_esp32.cpp/.h (in ../)
-// are symlinked into this folder rather than copied, so there's only ever
-// one real copy of each. If those symlinks ever go missing (e.g. a
-// zip/non-macOS copy that doesn't preserve them), recreate with `ln -s`.
-//
-// SDA/SCL below assume the Feather ESP32-S3's STEMMA QT connector; override
-// if the scanner sketch shows the digipots are wired elsewhere.
+// Arduino only compiles files inside the sketch folder, so the sources in
+// ../../../src/ and the drivers in ../ are symlinked here. If a copy loses
+// the symlinks, recreate them with ln -s.
 #include <Wire.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
@@ -31,20 +20,19 @@
 #include "temperature_controller.h"
 #include "thermistor_profiles.h"
 
-const int SDA_PIN = 3;             // Feather ESP32-S3 STEMMA QT default
-const int SCL_PIN = 4;             // Feather ESP32-S3 STEMMA QT default
-const uint8_t I2C_ADDRESS_FINE = 0x2D;   // AD5252, confirmed via scanner 2026-10-03
-const uint8_t I2C_ADDRESS_COARSE = 0x2F; // AD5272, confirmed via scanner 2026-10-03
-const int FINE_CHANNEL = 0;        // RDAC1 -- the AD5252 channel wired to the resistor network
-const int COARSE_CHANNEL = 0;      // AD5272 is single-channel; ignored by the driver
+const int SDA_PIN = 3;
+const int SCL_PIN = 4;
+const uint8_t I2C_ADDRESS_FINE = 0x2D;    // AD5252
+const uint8_t I2C_ADDRESS_COARSE = 0x2F;  // AD5272
+const int FINE_CHANNEL = 0;               // RDAC1
+const int COARSE_CHANNEL = 0;
 
-// Device's own network -- no dependency on campus Wi-Fi or a phone
-// hotspot. WPA2 requires at least 8 characters.
+// The board's own network. WPA2 needs a password of at least 8 characters.
 const char* AP_SSID = "ResistorEmulator";
 const char* AP_PASSWORD = "capstone2026";
 
-// Also reachable as http://tempemulator.local on phones and laptops that resolve .local names
-// (iPhone, Mac, recent Windows; some Android versions do not). 192.168.4.1 always works.
+// Also reachable as http://tempemulator.local where .local names resolve
+// (not on every Android). 192.168.4.1 always works.
 const char* MDNS_HOSTNAME = "tempemulator";
 
 Ad5272DigipotDriver coarseDriver(I2C_ADDRESS_COARSE);
@@ -54,20 +42,18 @@ TemperatureController controller(&coarseDriver, COARSE_CHANNEL, &fineDriver, FIN
 WebServer server(80);
 Preferences prefs;
 
-// The sweep moves one thermistor between two temperatures over a set time. loop() ticks it
-// every TICK_MS; progress comes from the clock, so a late tick does not shift it.
+// loop() ticks the sweep every TICK_MS.
 Sweep sweep;
 SweepPoint sweepPoint = {0.0, 0.0, 0.0, SweepState::Idle};
 double sweepSeconds = 0.0;
 uint32_t lastTickMs = 0;
 const uint32_t TICK_MS = 50;
 
-// What the last request did, shown at the top of the page.
+// Shown at the top of the page.
 String lastSummary = "Nothing set yet.";
 int lastProfile = 2;  // 10k, the main test part
 
-// Floor/ceiling shown for each thermistor and used to warn about targets the
-// digipots cannot reach come from the calibration, so they follow it.
+// The reachable range follows the calibration.
 double floorOhms() { return controller.calibration().floorOhms(); }
 double ceilingOhms() { return controller.calibration().ceilingOhms(); }
 
@@ -93,8 +79,8 @@ void redirectHome() {
     server.send(303);
 }
 
-// The board and every route speak Celsius. Anything the page shows also gets Fahrenheit,
-// e.g. "25.0 C (77.0 F)". The unit switch on the page only changes what you type.
+// The routes take Celsius. Temperatures shown on the page also get a
+// Fahrenheit value, like "25.0 C (77.0 F)".
 String bothUnits(double c) {
     return String(c, 1) + " C (" + String(c * 9.0 / 5.0 + 32.0, 1) + " F)";
 }
@@ -246,8 +232,8 @@ showStatus();
     server.send(200, "text/html", page);
 }
 
-// One step of a running sweep: set the target for this moment. Runs once more on the
-// tick that reaches the end, which sets the exact end value, then stops ticking.
+// One step of a running sweep. The tick that reaches the end sets the exact
+// end value.
 void tickSweep() {
     if (sweep.state() != SweepState::Running) return;
     uint32_t now = millis();
@@ -257,7 +243,7 @@ void tickSweep() {
     controller.setTargetOhms(sweepPoint.ohms);
 }
 
-// Plain one-line state for the page's script: idle, running <C> <ohm> <elapsed> <total>,
+// One line for the page's script: idle, running <C> <ohm> <elapsed> <total>,
 // or finished <C> <ohm>.
 void handleStatus() {
     String line = "idle";
@@ -407,7 +393,7 @@ void handleSetThermistor() {
 
 void setup() {
     Serial.begin(115200);
-    // Bounded: with USB CDC on boot, an unbounded wait never ends on battery.
+    // With USB CDC, waiting forever for a monitor would hang on battery.
     while (!Serial && millis() < 3000) {}
 
 #ifdef PIN_I2C_POWER
@@ -418,7 +404,7 @@ void setup() {
 
     Wire.begin(SDA_PIN, SCL_PIN);
 
-    // The chips power up at mid-scale; start from a known state instead.
+    // The chips power up at mid-scale.
     if (!controller.park()) {
         Serial.println("A digipot did not answer over I2C at boot. Check wiring and addresses.");
     }

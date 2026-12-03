@@ -19,7 +19,7 @@ import bench  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Reference palette, light mode, categorical slots 1 to 5 (adjacent pairs validated).
+# Colors for parts 1 to 5.
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
 SURFACE, INK, INK_2, GRID = "#ffffff", "#0b0b0b", "#52514e", "#e4e3df"
 
