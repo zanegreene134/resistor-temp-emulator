@@ -27,7 +27,8 @@ double thermistorResistance(int profile, double tempC) {
     if (!validProfile(profile)) return 0.0;
     const ThermistorProfile& p = kProfiles[profile];
 
-    int i = static_cast<int>(std::upper_bound(p.tempsC, p.tempsC + p.count, tempC) - p.tempsC) - 1;
+    const double* above = std::upper_bound(p.tempsC, p.tempsC + p.count, tempC);
+    int i = static_cast<int>(above - p.tempsC) - 1;
     i = std::clamp(i, 0, p.count - 2);
 
     // Beta between the two bracketing points, so the curve passes through both.

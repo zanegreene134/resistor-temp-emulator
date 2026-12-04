@@ -40,7 +40,8 @@ double Calibration::requestFor(double desiredOhms) const {
     while (desiredOhms > points_[i].measured) ++i;
     double t = (desiredOhms - points_[i - 1].measured) /
                (points_[i].measured - points_[i - 1].measured);
-    double request = points_[i - 1].nominal + t * (points_[i].nominal - points_[i - 1].nominal);
+    double request = points_[i - 1].nominal +
+                     t * (points_[i].nominal - points_[i - 1].nominal);
     // The coarse regime can never ask for less than where the fine-only one stopped.
     return std::max(request, fineOnlyRequest(fineOnlyTop));
 }
@@ -76,7 +77,8 @@ bool Calibration::record(double nominalOhms, double measuredOhms) {
     bool placed = false;
     for (int i = 0; i < count_; ++i) {
         if (std::fabs(points_[i].measured - measuredOhms) <= tolerance) {
-            if (!placed) updated[count++] = {measuredOhms, nominalOhms};  // replaces it
+            // A reading near an existing point replaces it.
+            if (!placed) updated[count++] = {measuredOhms, nominalOhms};
             placed = true;
             continue;
         }

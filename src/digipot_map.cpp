@@ -30,12 +30,14 @@ DualRheostatCodes dualRheostatWiperCodes(double targetOhms, double floorOhms,
     // used when the fine chip cannot cover the remainder alone.
     int coarseCode = 0;
     if (remaining > fineFullScaleOhms) {
-        coarseCode = std::clamp(static_cast<int>(remaining / coarseStepOhms), 0, coarseSteps - 1);
+        coarseCode = std::clamp(static_cast<int>(remaining / coarseStepOhms),
+                                0, coarseSteps - 1);
     }
     double coarseOhms = coarseCode * coarseStepOhms;
 
     double fineRemaining = remaining - coarseOhms;
-    int fineCode = seriesRheostatWiperCode(fineRemaining, 0.0, 0.0, fineFullScaleOhms, fineSteps);
+    int fineCode = seriesRheostatWiperCode(fineRemaining, 0.0, 0.0,
+                                           fineFullScaleOhms, fineSteps);
 
     return {coarseCode, fineCode};
 }

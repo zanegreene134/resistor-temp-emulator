@@ -47,10 +47,12 @@ SweepPoint Sweep::pointAt(double progress) const {
         p.ohms = toOhms_;
     } else if (mode_ == SweepMode::Temperature) {
         p.tempC = fromC_ + (toC_ - fromC_) * progress;
-        p.ohms = progress <= 0.0 ? fromOhms_ : thermistorResistance(profile_, p.tempC);
+        p.ohms = progress <= 0.0 ? fromOhms_
+                                 : thermistorResistance(profile_, p.tempC);
     } else {
         p.ohms = fromOhms_ + (toOhms_ - fromOhms_) * progress;
-        p.tempC = progress <= 0.0 ? fromC_ : thermistorTempAtResistance(profile_, p.ohms);
+        p.tempC = progress <= 0.0 ? fromC_
+                                  : thermistorTempAtResistance(profile_, p.ohms);
     }
     return p;
 }
@@ -58,8 +60,10 @@ SweepPoint Sweep::pointAt(double progress) const {
 SweepPoint Sweep::at(uint32_t nowMs) {
     if (state_ == SweepState::Idle) return last_;
 
-    uint32_t elapsed = nowMs - startMs_;  // unsigned, so a clock rollover is harmless
-    double progress = elapsed > 0x7FFFFFFFu ? 0.0 : elapsed / (seconds_ * 1000.0);  // a clock behind the start counts as 0
+    // Unsigned subtraction keeps a clock rollover harmless. A clock behind the
+    // start counts as 0.
+    uint32_t elapsed = nowMs - startMs_;
+    double progress = elapsed > 0x7FFFFFFFu ? 0.0 : elapsed / (seconds_ * 1000.0);
     if (progress >= 1.0) {
         progress = 1.0;
         state_ = SweepState::Finished;
